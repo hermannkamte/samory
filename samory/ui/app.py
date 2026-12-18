@@ -1,6 +1,6 @@
 """Centre de contrôle des téléchargements — langage graphique HKA (Tk/ttk, comme les contrôleurs HK : zéro dépendance).
 L'interface est un CLIENT de l'API locale ; si aucun service ne tourne, elle héberge le noyau dans le même processus."""
-import os, queue, subprocess, sys, threading, time, tkinter as tk, webbrowser
+import os, pathlib, queue, subprocess, sys, threading, time, tkinter as tk, webbrowser
 from tkinter import filedialog, messagebox, ttk
 from .. import __version__, config, i18n, install, paths
 from ..i18n import t
@@ -49,12 +49,12 @@ class App(tk.Tk):
 
     # ── infrastructure ──────────────────────────────────────────────────
     def _icon(self):
+        base = [paths.app_dir() / "assets", paths.app_dir(), pathlib.Path(getattr(sys, "_MEIPASS", "")) , pathlib.Path(__file__).resolve().parent.parent.parent / "assets"]
         try:
-            from PIL import Image, ImageTk
-            base = getattr(sys, "_MEIPASS", str(paths.home().parent))
-            for cand in (os.path.join(os.path.dirname(__file__), "..", "..", "assets", "samory_logo.png"), os.path.join(base, "samory_logo.png")):
-                if os.path.exists(cand):
-                    self._ico = ImageTk.PhotoImage(Image.open(cand).resize((128, 128))); self.iconphoto(True, self._ico); break
+            for d in base:
+                if sys.platform == "win32" and (d / "samory.ico").exists(): self.iconbitmap(str(d / "samory.ico")); break
+            for d in base:
+                if (d / "icon128.png").exists(): self._ico = tk.PhotoImage(file=str(d / "icon128.png")); self.iconphoto(True, self._ico); break
         except Exception:
             pass
 
@@ -118,6 +118,8 @@ class App(tk.Tk):
             b.pack(fill="x", padx=6, pady=(8 if i == 0 else 1, 1)); self.navb[k] = b
         self.main = tk.Frame(body, bg=C["bg"]); self.main.pack(side="left", fill="both", expand=True, padx=(16, 0))
         self.status = tk.Label(self, text="", bg=C["bg"], fg=C["muted"], anchor="w", font=(self.FONT, 9)); self.status.pack(fill="x", padx=22, pady=(0, 8))
+        if not self.cfg.get("first_run_done") and not getattr(self, "_fr", False):
+            self._fr = True; self.view = "ext"
         self.show(self.view)
         if not hasattr(self, "_t"): self._t = self.after(30000, self._auto_theme)
 
@@ -388,12 +390,44 @@ class App(tk.Tk):
         i18n.set_lang(body["language"]); self.cfg = config.load(); self.C = th.palette(body["theme"]); self._build(); self._status(t("saved"))
 
     # ── Extension ───────────────────────────────────────────────────────
+    def _ext_dir(self, fam):
+        for d in (paths.app_dir() / "extension" / fam, paths.app_dir() / "extension" / "dist" / fam):
+            if d.is_dir(): return d
+        return None
+
     def _v_ext(self):
         C = self.C; self._title(t("nav_ext"), t("ext_title")); f = self._card_frame(self.main, fill="x"); f.config(padx=16, pady=14)
-        tk.Label(f, text=t("ext_help"), bg=C["surface"], fg=C["ink2"], font=(self.FONT, 10), wraplength=700, justify="left", anchor="w").pack(fill="x")
-        tk.Label(f, text=f"{t('ext_host')} : {install.HOST_NAME}\nID Chromium : {install.DEV_EXTENSION_ID}", bg=C["surface"], fg=C["muted"], font=(self.MONO, 9), justify="left", anchor="w").pack(fill="x", pady=8)
-        b = tk.Frame(f, bg=C["surface"]); b.pack(fill="x"); self.ext_msg = tk.Label(f, text="", bg=C["surface"], fg=C["ok"], font=(self.FONT, 10), anchor="w", justify="left"); self.ext_msg.pack(fill="x", pady=(8, 0))
-        self._btn(b, t("ext_reg"), self._ext_reg, primary=True).pack(side="left"); self._btn(b, t("ext_unreg"), self._ext_unreg).pack(side="left", padx=8)
+        steps = t("ext_steps")
+        tk.Label(f, text=steps, bg=C["surface"], fg=C["ink2"], font=(self.FONT, 10), wraplength=700, justify="left", anchor="w").pack(fill="x")
+        row = tk.Frame(f, bg=C["surface"]); row.pack(fill="x", pady=(12, 0))
+        for name, label in (("chrome", "Chrome"), ("edge", "Edge"), ("brave", "Brave"), ("opera", "Opera"), ("vivaldi", "Vivaldi")):
+            exe = install.browser_exe(name)
+            b = self._btn(row, label, lambda n=name: self._ext_guide(n)); b.pack(side="left", padx=(0, 6))
+            if not exe: b.config(state="disabled")
+        b = self._btn(row, "Firefox", lambda: self._ext_guide("firefox")); b.pack(side="left", padx=(0, 6))
+        if not install.browser_exe("firefox"): b.config(state="disabled")
+        self.ext_msg = tk.Label(f, text="", bg=C["surface"], fg=C["ink2"], font=(self.FONT, 10), anchor="w", justify="left", wraplength=700); self.ext_msg.pack(fill="x", pady=(10, 0))
+        tk.Label(f, text=f"{t('ext_host')} : {install.HOST_NAME}  ·  ID : {install.DEV_EXTENSION_ID}", bg=C["surface"], fg=C["muted"], font=(self.MONO, 9), anchor="w").pack(fill="x", pady=(10, 0))
+        b = tk.Frame(f, bg=C["surface"]); b.pack(fill="x", pady=(10, 0))
+        self._btn(b, t("ext_reg"), self._ext_reg).pack(side="left"); self._btn(b, t("ext_unreg"), self._ext_unreg).pack(side="left", padx=8)
+        self._btn(b, t("ext_finish"), self._ext_finish, primary=True).pack(side="right")
+        try: install.register()                      # la connexion navigateur ↔ SAMORY est toujours établie ; seule l'activation de l'extension demande un geste humain
+        except Exception: pass
+
+    def _ext_guide(self, name):
+        fam = "firefox" if name == "firefox" else "chromium"; d = self._ext_dir(fam)
+        if not d: self.ext_msg.config(text=t("ext_missing"), fg=self.C["bad"]); return
+        self.clipboard_clear(); self.clipboard_append(str(d)); _open(str(d))
+        url = "about:debugging#/runtime/this-firefox" if name == "firefox" else ("opera://extensions" if name == "opera" else "chrome://extensions")
+        if name == "edge": url = "edge://extensions"
+        if name == "brave": url = "brave://extensions"
+        if name == "vivaldi": url = "vivaldi://extensions"
+        try: subprocess.Popen([install.browser_exe(name), url])
+        except Exception as e: self.ext_msg.config(text=str(e), fg=self.C["bad"]); return
+        self.ext_msg.config(text=t("ext_do_firefox") if name == "firefox" else t("ext_do"), fg=self.C["ink"])
+
+    def _ext_finish(self):
+        self.cfg["first_run_done"] = True; self._call("/api/config", {"first_run_done": True}); self.show("dl")
 
     def _ext_reg(self):
         try: self.ext_msg.config(text=t("ext_done") + ", ".join(install.register().keys()), fg=self.C["ok"])

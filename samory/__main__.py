@@ -1,6 +1,9 @@
 import sys
 
 def main(argv=None):
+    import os
+    for n in ("stdout", "stderr"):                       # exe fenêtré (sans console) : sys.stdout/err valent None
+        if getattr(sys, n) is None: setattr(sys, n, open(os.devnull, "w"))
     a = (argv or sys.argv[1:]) or ["gui"]
     cmd = a[0]
     if cmd == "serve":
@@ -11,8 +14,12 @@ def main(argv=None):
         from .host import main as h; return h()
     if cmd == "install-host":
         from .install import cli; return cli(a[1:])
+    if cmd == "uninstall-host":
+        from .install import cli; return cli(["--uninstall"])
     if cmd == "add":
         from .cli import add; return add(a[1:])
+    if cmd in ("--version", "version"):
+        from . import __version__; print(__version__); return 0
     if cmd == "gui":
         from .ui.app import main as g; return g()
     print("usage: samory [gui|serve|host|install-host|add URL...]"); return 2

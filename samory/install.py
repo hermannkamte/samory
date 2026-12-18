@@ -43,7 +43,9 @@ def launcher() -> str:
     frozen = getattr(sys, "frozen", False)
     if os.name == "nt":
         f = d / "samory-host.cmd"
-        f.write_text(f'@echo off\r\n"{sys.executable}" {"" if frozen else "-m samory "}host\r\n', encoding="ascii")
+        hostexe = paths.app_dir() / "samory-host.exe"          # exe console dédié (stdio requis par la messagerie native)
+        cmd = f'"{hostexe}"' if frozen and hostexe.exists() else f'"{sys.executable}" {"" if frozen else "-m samory "}host'
+        f.write_text(f'@echo off\r\n{cmd}\r\n', encoding="ascii")
     else:
         f = d / "samory-host.sh"
         f.write_text(f'#!/bin/sh\nexec "{sys.executable}" {"" if frozen else "-m samory "}host\n')
@@ -112,3 +114,21 @@ def cli(args):
     if a.uninstall: print("retiré :", unregister(a.browser)); return 0
     for b, r in register(a.browser, a.ext_id).items(): print(f"{b}: {r}")
     return 0
+
+
+_EXES = {"chrome": ["chrome", "google-chrome", r"Google\Chrome\Application\chrome.exe"], "edge": ["microsoft-edge", r"Microsoft\Edge\Application\msedge.exe"],
+         "brave": ["brave", "brave-browser", r"BraveSoftware\Brave-Browser\Application\brave.exe"], "opera": ["opera", r"Programs\Opera\opera.exe", r"Opera\opera.exe"],
+         "vivaldi": ["vivaldi", r"Vivaldi\Application\vivaldi.exe"], "firefox": ["firefox", r"Mozilla Firefox\firefox.exe"]}
+
+
+def browser_exe(name: str):
+    """Chemin de l'exécutable du navigateur (None si absent)."""
+    import shutil
+    for c in _EXES.get(name, []):
+        if os.name == "nt" and "\\" in c:
+            for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+                if root and os.path.isfile(os.path.join(root, c)): return os.path.join(root, c)
+        else:
+            w = shutil.which(c)
+            if w: return w
+    return None

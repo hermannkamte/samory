@@ -2,8 +2,19 @@
 import os, sys, pathlib
 
 
+def app_dir() -> pathlib.Path:
+    """Dossier de l'application (exe figé) ou racine du dépôt."""
+    return pathlib.Path(sys.executable).parent if getattr(sys, "frozen", False) else pathlib.Path(__file__).resolve().parent.parent
+
+
+def portable() -> bool:
+    return getattr(sys, "frozen", False) and (app_dir() / "portable.flag").exists()
+
+
 def home() -> pathlib.Path:
     p = os.environ.get("SAMORY_HOME")
+    if not p and portable():
+        p = str(app_dir() / "data")                     # version portable : tout reste dans le dossier
     if p:
         base = pathlib.Path(p)
     elif sys.platform == "win32":

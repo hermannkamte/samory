@@ -1,0 +1,63 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+    branches: [claude/samory-hk-modernization]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyinstaller pytest
+      - run: python extension/build.py
+      - run: python packaging/fetch_engines.py packaging/engines
+      - run: pyinstaller --noconfirm --distpath dist --workpath build packaging/samory.spec
+      - name: Assemble (moteurs, ressources)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Samory/bin | Out-Null
+          Copy-Item packaging/engines/* dist/Samory/bin/ -Recurse
+          New-Item -ItemType Directory -Force dist/Samory/assets | Out-Null
+          Copy-Item assets/* dist/Samory/assets/
+          Copy-Item assets/icon128.png, assets/samory.ico dist/Samory/assets/ -Force
+      - name: Installateur
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/samory.iss
+      - name: Portable + extensions
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pt/Samory | Out-Null
+          Copy-Item dist/Samory/* pt/Samory -Recurse
+          New-Item -ItemType Directory -Force pt/Samory/extension | Out-Null
+          Copy-Item extension/dist/chromium, extension/dist/firefox pt/Samory/extension -Recurse
+          "" | Out-File pt/Samory/portable.flag
+          Compress-Archive -Path pt/Samory -DestinationPath release/SAMORY-Portable-x64.zip
+          Copy-Item extension/dist/*.zip release/
+      - name: Test E2E Windows (installation réelle)
+        run: python packaging/win_e2e.py
+      - name: Sommes SHA-256
+        shell: pwsh
+        run: |
+          cd release
+          Get-ChildItem -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release
+          path: |
+            release/*
+            setup.log
+            packaging/engines/engines.json
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: gh release create "${GITHUB_REF_NAME}" release/* --title "SAMORY ${GITHUB_REF_NAME}" --notes-file docs/RELEASE_NOTES.md
+        env: { GH_TOKEN: "${{ github.token }}" }

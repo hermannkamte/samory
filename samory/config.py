@@ -22,6 +22,7 @@ DEFAULTS = {
     },
     "browser": {"intercept": True, "min_size_mb": 1, "disabled_sites": [], "extensions": []},
     "migrated_v3": False,
+    "first_run_done": False,
 }
 FILE = "config.json"
 

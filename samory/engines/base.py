@@ -20,7 +20,7 @@ def which(name: str, configured: str = "") -> str | None:
     if configured and os.path.isfile(configured):
         return configured
     exe = name + (".exe" if os.name == "nt" else "")
-    for d in (os.path.join(getattr(sys, "_MEIPASS", ""), "bin"), str(paths.bin_dir())):
+    for d in (str(paths.app_dir() / "bin"), os.path.join(getattr(sys, "_MEIPASS", ""), "bin"), str(paths.bin_dir())):
         f = os.path.join(d, exe)
         if d and os.path.isfile(f):
             return f
