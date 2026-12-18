@@ -1,6 +1,7 @@
 """Noyau : file d'attente, ordonnancement, moteurs, plafonds, doublons, historique. Aucune dépendance à l'interface."""
 import os, threading, time, uuid, urllib.parse, pathlib
-from . import __version__, config, paths, security, sources, store
+from . import __version__, browsers, config, paths, security, sources, store
+from .engines import ytdlp
 from .engines.aria2 import Aria2Engine
 from .engines.ytdlp import YtdlpEngine
 from .engines.base import EngineError, which, version_of
@@ -10,7 +11,7 @@ from .usage import Usage
 ACTIVE = ("starting", "active")
 FINAL = ("done", "error", "cancelled")
 PERSIST = ("id", "url", "kind", "engine", "mode", "dest", "status", "priority", "start_at", "title", "total", "done", "error",
-           "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed", "quality", "fmt", "log")
+           "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed", "quality", "fmt", "log", "cookies")
 
 
 def url_key(url: str, mode: str = "") -> str:
@@ -92,13 +93,15 @@ class Manager:
 
     # ── commandes ───────────────────────────────────────────────────────
     def add(self, url, mode="auto", dest_sub=None, priority=0, start_at=None, headers=None, auth=None,
-            filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None) -> dict:
+            filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None, cookies=None) -> dict:
         url = security.check_url(url)
         headers = security.check_headers(headers)
         dest = security.check_dest(self.cfg["output_dir"], dest_sub)
         if filename: filename = security.safe_filename(filename)
         if checksum and not str(checksum).lower().startswith(("sha-1=", "sha-256=", "sha-512=", "md5=")):
             raise security.Rejected("checksum attendu au format sha-256=<hex>")
+        try: cookies = browsers.valid_spec(cookies)
+        except ValueError as ex: raise security.Rejected(str(ex))
         quality = int(quality) if quality not in (None, "", "best", 0) else None
         if quality is not None and not 120 <= quality <= 4320: raise security.Rejected("résolution invalide")
         fmt = (fmt or "").lower() or None
@@ -121,7 +124,7 @@ class Manager:
                  "status": "scheduled" if start_at and start_at > time.time() else "queued", "priority": int(priority),
                  "start_at": start_at, "title": filename or "", "total": 0, "done": 0, "error": "", "created": time.time(), "finished": None,
                  "path": "", "filename": filename, "checksum": checksum, "est_size": (d.get("probe") or {}).get("size"), "reason": d["reason"],
-                 "key": key, "category": d.get("category", ""), "quality": quality, "fmt": fmt, "log": [], "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
+                 "key": key, "category": d.get("category", ""), "quality": quality, "fmt": fmt, "cookies": cookies, "log": [], "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
             if local_file: j["local_file"] = local_file
             self.jobs[j["id"]] = j
             self._log(j, "Ajouté — " + d["reason"])
@@ -149,9 +152,11 @@ class Manager:
                 j["status"] = "paused"; j["speed"] = 0
             self.dirty = True
 
-    def resume(self, jid):
+    def resume(self, jid, cookies=None):
+        """cookies : navigateur[:profil] choisi explicitement par l'utilisateur pour CE téléchargement (consentement) ; None = inchangé."""
         with self.lock:
             j = self._get(jid)
+            if cookies is not None: j["cookies"] = browsers.valid_spec(cookies)
             if j["status"] != "paused" and not (j["status"] in ("error", "cancelled")): return
             h = self.handles.get(jid)
             if j["status"] == "paused" and h and j["engine"] == "aria2":
@@ -342,6 +347,7 @@ class Manager:
     def view(self, j) -> dict:
         v = {k: j.get(k) for k in PERSIST + ("speed", "conns", "eta", "phase", "detail", "bitmap")}
         v["cat"] = category_of(j)
+        v["err_kind"] = ytdlp.classify(j.get("error")) if j.get("status") == "error" else ""
         v["avg_speed"] = (j["done"] / max(1, time.time() - (j.get("_t0") or time.time()) )) if j["status"] in ACTIVE and j.get("_t0") else 0
         v["remaining"] = max(0, (j["total"] or 0) - (j["done"] or 0)) if j["total"] else None
         return v

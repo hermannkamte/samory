@@ -2,7 +2,7 @@
 Une seule instance par utilisateur ; l'interface, l'hôte natif des navigateurs et la CLI en sont des clients."""
 import json, mimetypes, os, pathlib, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, config, i18n, install, paths, security, store, update
+from . import __version__, browsers, config, i18n, install, paths, security, store, update
 from .manager import Manager
 
 INFO = "service.json"
@@ -99,12 +99,16 @@ class Service:
             allowed = set(config.DEFAULTS) - {"migrated_v3"}
             if "ui" in b and not isinstance(b["ui"], dict): raise security.Rejected("réglage ui invalide")
             new = dict(m.cfg)
+            if "cookies_from_browser" in b:
+                try: b = {**b, "cookies_from_browser": browsers.valid_spec(b["cookies_from_browser"])}
+                except ValueError as ex: raise security.Rejected(str(ex))
             for k, v in b.items():
                 if k in allowed:
                     if k == "proxy_pass" and v == "***": continue
                     new[k] = v
             if new.get("output_dir"): new["output_dir"] = security.check_dest(new["output_dir"])
             config.save(new); m.reload_config(new); return config.public(new)
+        if path == "/api/browsers": return {"browsers": browsers.detect(), "current": m.cfg.get("cookies_from_browser", "")}
         if path == "/api/ticket" and method == "POST":
             now = time.time(); self.tickets = {k: v for k, v in self.tickets.items() if v > now}
             tk = secrets.token_urlsafe(24); self.tickets[tk] = now + 30; return {"ticket": tk}
@@ -121,7 +125,7 @@ class Service:
         if path == "/api/diagnostic": return {"text": diagnostic(m, q.get("url", ""))}
         if path == "/api/i18n": return i18n.bundle(m.cfg.get("language", "fr"))
         if path == "/api/formats":
-            security.check_url(q.get("url", "")); return m.engines["ytdlp"].formats(q["url"])
+            security.check_url(q.get("url", "")); return m.engines["ytdlp"].formats(q["url"], cookies=q.get("cookies", ""))
         if path == "/api/pick_folder" and method == "POST": return {"path": pick_folder(b.get("start") or m.cfg["output_dir"])}
         if path == "/api/ext/info":
             return {"host": install.HOST_NAME, "id": install.DEV_EXTENSION_ID, "browsers": {n: bool(install.browser_exe(n)) for n in ("chrome", "edge", "brave", "opera", "vivaldi", "firefox")},
@@ -138,7 +142,7 @@ class Service:
         if path == "/api/add" and method == "POST":
             return m.add(b.get("url", ""), b.get("mode", "auto"), b.get("dest_sub"), b.get("priority", 0), b.get("start_at"),
                          b.get("headers"), b.get("auth"), b.get("filename"), b.get("checksum"), bool(b.get("force")), engine=b.get("engine"),
-                         quality=b.get("quality"), fmt=b.get("fmt"))
+                         quality=b.get("quality"), fmt=b.get("fmt"), cookies=b.get("cookies"))
         if path == "/api/add_many" and method == "POST":
             out = []
             for u in (b.get("urls") or [])[:500]:
@@ -151,7 +155,11 @@ class Service:
             elif act == "schedule": m.schedule(jid, b.get("start_at"))
             elif act == "remove": m.remove(jid, bool(b.get("delete_file")))
             elif act == "open": open_path(m.target(jid, b.get("what", "file")), reveal=b.get("what") == "reveal")
-            elif act in ("pause", "resume", "cancel"): getattr(m, act)(jid)
+            elif act == "resume":
+                try: m.resume(jid, b.get("cookies") if "cookies" in b else None)
+                except ValueError as ex: raise security.Rejected(str(ex))
+                if b.get("remember") and b.get("cookies"): config.save({**m.cfg, "cookies_from_browser": browsers.valid_spec(b["cookies"])}); m.reload_config({**m.cfg, "cookies_from_browser": browsers.valid_spec(b["cookies"])})
+            elif act in ("pause", "cancel"): getattr(m, act)(jid)
             else: raise KeyError(act)
             return {"ok": True}
         if path == "/api/queue/pause" and method == "POST": m.set_queue_paused(b.get("paused", True)); return {"ok": True}

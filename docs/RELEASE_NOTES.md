@@ -25,3 +25,8 @@ Migration automatique depuis la v3 (fichiers d'origine conservés). Limites conn
 - Moteurs → **Diagnostic** (versions, derniers téléchargements, journal, `yt-dlp -v -F` optionnel ; secrets masqués).
 - Moteurs → **Mises à jour** : manifeste par composant, seuls les moteurs modifiés sont téléchargés (SHA-256 de l'archive puis de chaque fichier) ; archive `SAMORY-App-x64.zip` (sans moteurs). L'application des fichiers de l'application après redémarrage n'est **pas** prouvée sur Windows.
 - Pré-version : une version `-rc` est publiée en *pre-release* ; une version finale exige toujours `RELEASE_APPROVED`.
+
+## Connexion des plateformes (« confirmez que vous n'êtes pas un robot »)
+- L'erreur est détectée et affichée en français (jamais le message anglais brut) ; l'icône/le message de la ligne ouvre une fenêtre de consentement : navigateur, profil (détectés localement), mémorisation facultative, « Autoriser et relancer ».
+- Les cookies sont lus par yt-dlp en local, uniquement avec ce consentement ; SAMORY n'en copie, n'en transmet et n'en journalise aucun ; aucun fichier de cookies à manipuler ; la valeur navigateur[:profil] est validée (liste blanche).
+- Limite connue : Chrome/Edge récents peuvent protéger leurs cookies (chiffrement lié à l'application) ou verrouiller la base si le navigateur est ouvert ; l'erreur est alors expliquée (« fermez-le ou choisissez Firefox »). Firefox est le plus fiable. La lecture d'une vraie session connectée n'est pas testable en CI : à valider sur RAIDER/HKA.

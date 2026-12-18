@@ -95,6 +95,14 @@ for mode in ("audio", "video"):
     check(f"mode {mode} routé vers yt-dlp", job(c, aid)["engine"] == "ytdlp")
     check(f"mode {mode} terminé", wait(lambda: job(c, aid)["status"] == "done", 120), str(job(c, aid).get("error")))
     check(f"mode {mode} : fichier {'mp3' if mode == 'audio' else 'mp4'}", job(c, aid)["path"].lower().endswith(".mp3" if mode == "audio" else ".mp4"))
+# session du navigateur (consentement) : le vrai yt-dlp.exe Windows doit accepter la forme navigateur[:profil] ; soit il lit la session (terminé),
+# soit l'échec est expliqué en français (err_kind=cookies) — jamais une erreur d'usage brute. Aucun cookie dans les journaux.
+c.get("/api/browsers")
+for spec in ("firefox:profil-inexistant", "chrome", "edge"):
+    cid = c.post("/api/add", {"url": o.url("/hls/p.m3u8"), "mode": "video", "force": True, "cookies": spec})["id"]
+    wait(lambda: job(c, cid)["status"] in ("done", "error"), 150); jj = job(c, cid)
+    print("  cookies", spec, "->", jj["status"], jj.get("err_kind"), (jj.get("error") or "")[:160], flush=True)
+    check(f"session navigateur {spec} : terminé ou erreur expliquée en français", jj["status"] == "done" or (jj["status"] == "error" and jj.get("err_kind") in ("cookies", "auth")) or "profil" in (jj.get("error") or "").lower() or "cookies" in (jj.get("error") or "").lower(), str(jj.get("error")))
 st = c.state(); check("versions affichées", st["engines"]["aria2"]["version"] and st["engines"]["ytdlp"]["version"] and st["ffmpeg_version"], json.dumps(st["engines"]))
 check("deno détecté", st["deno"])
 

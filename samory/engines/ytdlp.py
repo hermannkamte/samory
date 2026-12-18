@@ -1,7 +1,7 @@
 """yt-dlp (+ FFmpeg) pour les sources multimédias. Pause = arrêt du processus ; reprise = relance (yt-dlp reprend les .part).
 Aucun --exec, aucun fichier de configuration utilisateur (--ignore-config), URL passée après « -- »."""
 import os, subprocess, sys, threading, time, shutil, json
-from .. import security
+from .. import browsers, security
 from .base import EngineError, Status, which, popen, version_of
 
 PREFIX = "SAMORY"
@@ -36,10 +36,22 @@ def _env():
     return e
 
 
+MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Autorisez SAMORY à utiliser la session de votre navigateur, puis relancez."
+MSG_COOKIES = "Impossible de lire la session du navigateur choisi (navigateur ouvert, ou cookies protégés par le navigateur). Fermez-le complètement, ou choisissez un autre navigateur, puis relancez."
+
+
+def classify(msg: str) -> str:
+    """Famille d'erreur pour l'interface : « auth » (connexion requise) ou « cookies » (lecture de la session impossible)."""
+    return "cookies" if (msg or "").startswith(MSG_COOKIES[:40]) else "auth" if (msg or "").startswith(MSG_AUTH[:40]) else ""
+
+
 def hint(msg: str, cmd=None, deno=None) -> str:
     """Traduit les erreurs fréquentes en cause exploitable."""
     m = msg.lower()
-    if "sign in to confirm" in m or "not a bot" in m: return msg + " — la plateforme demande une connexion ; autorisez la lecture des cookies du navigateur dans Réglages (option « Session navigateur ») ou connectez-vous dans ce navigateur."
+    if any(x in m for x in ("could not copy", "failed to decrypt", "cookie database", "cannot decrypt", "could not find", "dpapi")) and "cookie" in m:
+        return MSG_COOKIES
+    if "sign in to confirm" in m or "not a bot" in m or "confirm your age" in m or ("sign in" in m and "cookies" in m) or "login required" in m or "private video" in m:
+        return MSG_AUTH
     if "requested format is not available" in m or "no video formats" in m:
         return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
     if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."
@@ -105,9 +117,9 @@ class YtdlpEngine:
             c += ["--limit-rate", f"{eff['speed_limit_kbps']}K"]
         if self.cfg.get("proxy"):
             c += ["--proxy", self.cfg["proxy"]]
-        cb = (self.cfg.get("cookies_from_browser") or "").strip().lower()      # opt-in explicite (plateformes qui exigent une session)
-        if cb in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"):
-            c += ["--cookies-from-browser", cb]
+        try: cb = browsers.valid_spec(job.get("cookies") or self.cfg.get("cookies_from_browser"))      # opt-in explicite, par téléchargement ou mémorisé ; jamais de fichier de cookies manipulé
+        except ValueError: cb = ""
+        if cb: c += ["--cookies-from-browser", cb]
         for k, v in security.check_headers(job.get("headers")).items():
             c += ["--add-headers", f"{k}:{v}"]
         auth = job.get("auth") or {}
@@ -197,13 +209,16 @@ class YtdlpEngine:
     def shutdown(self):
         for h in list(self.runs): self.stop(h)
 
-    def formats(self, url: str, timeout=60) -> dict:
+    def formats(self, url: str, timeout=60, cookies="") -> dict:
         """Résolutions et formats réellement proposés par la source (métadonnées seulement, rien n'est téléchargé)."""
         if not self.cmd: raise security.Rejected("yt-dlp introuvable")
         args = list(self.cmd) + ["--ignore-config", "--encoding", "utf-8", "--no-playlist", "-J", "--skip-download", "--socket-timeout", "20"]
         js = which("deno", self.cfg.get("deno_path", ""))
         if js: args += ["--js-runtimes", f"deno:{js}"]
         if self.cfg.get("proxy"): args += ["--proxy", self.cfg["proxy"]]
+        try: cb = browsers.valid_spec(cookies or self.cfg.get("cookies_from_browser"))
+        except ValueError: cb = ""
+        if cb: args += ["--cookies-from-browser", cb]
         r = subprocess.run(args + ["--", url], capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
         if r.returncode != 0:
             err = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["échec de l'analyse"])[-1]

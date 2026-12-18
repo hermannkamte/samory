@@ -1,7 +1,7 @@
 "use strict";
 /* SAMORY — interface locale (proposition D). Toutes les données viennent de l'API du service ; aucune valeur fictive. */
 const $ = (s, r = document) => r.querySelector(s);
-const SVG = { dl: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 20h16"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4l13 8-13 8z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+const SVG = { user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>', dl: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 20h16"/>', pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4l13 8-13 8z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', plus: '<path d="M12 5v14M5 12h14"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   gauge: '<path d="M4 18a9 9 0 1116 0"/><path d="M12 18l4-6"/>', puzzle: '<path d="M9 4h4v3a2 2 0 104 0V4h3v6h-3a2 2 0 100 4h3v6H4V4z"/>', hist: '<path d="M4 12a8 8 0 108-8H8"/><path d="M8 4L4 8M12 8v4l3 2"/>',
   cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>', net: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
@@ -222,7 +222,9 @@ function fillRow(tr, j) {
   else tr.c.st.title = (j.reason || "") + (j.detail && live ? " — " + j.detail : "");
   tr.pill.className = "pill " + cls; tr.pill.textContent = label; tr.pill.style.maxWidth = "100%"; tr.pill.style.overflow = "hidden"; tr.pill.style.textOverflow = "ellipsis";
   tr.classList.toggle("sel", sel.has(j.id));
-  const sig = j.status; if (tr.sig !== sig) { tr.sig = sig; const b = [];
+  const sig = j.status + (j.err_kind || ""); if (tr.sig !== sig) { tr.sig = sig; const b = [];
+    tr.pill.style.cursor = j.err_kind ? "pointer" : ""; tr.pill.onclick = j.err_kind ? () => sessionDialog(j) : null;
+    if (j.status === "error" && j.err_kind) b.push(["user", j.err_kind === "auth" ? "Utiliser ma session de navigateur…" : "Choisir un autre navigateur…", () => sessionDialog(j)]);
     if (live) b.push(["pause", "Pause", () => act1(j.id, "pause")]); else if (["paused", "error", "cancelled"].includes(j.status)) b.push(["play", "Reprendre", () => act1(j.id, "resume")]); else if (j.status === "done") b.push(["folder", "Ouvrir le dossier", () => run(() => post(`/api/job/${j.id}/open`, { what: "folder" }))]);
     b.push(["x", ["done", "error", "cancelled"].includes(j.status) ? "Retirer de la liste" : "Annuler", () => act1(j.id, ["done", "error", "cancelled"].includes(j.status) ? "remove" : "cancel")]);
     tr.c.act.replaceChildren(...b.map(([i, tt, f]) => h("button", { class: "rowbtn", title: _(tt), "aria-label": _(tt), onclick: f }, ic(i, "s")))); }
@@ -455,4 +457,28 @@ function updCard() {
   } }, "Rechercher des mises à jour");
   act.append(chk);
   return card("Mises à jour", msg, act, h("div", { class: "hint", text: "Seuls les composants modifiés sont téléchargés ; chaque fichier est vérifié par SHA-256 avant installation. Vérification manuelle uniquement." }));
+}
+
+/* Connexion requise : consentement explicite, choix du navigateur et du profil, relance depuis le message d'erreur */
+async function sessionDialog(j) {
+  let bl = []; try { bl = (await api("/api/browsers")).browsers; } catch (e) { /* liste facultative */ }
+  if (!bl.length) bl = [["edge", "Microsoft Edge"], ["chrome", "Google Chrome"], ["firefox", "Mozilla Firefox"], ["brave", "Brave"]].map(([id, name]) => ({ id, name, profiles: [{ id: "", name: "Profil par défaut" }] }));
+  const cur = (j.cookies || CFG.cookies_from_browser || "").split(":");
+  const sb = h("select", { class: "inp" }, bl.map(b => h("option", { value: b.id, selected: b.id === cur[0], text: b.name }))), sp = h("select", { class: "inp" });
+  const fill = () => { const b = bl.find(x => x.id === sb.value); sp.replaceChildren(...b.profiles.map(p => h("option", { value: p.id, selected: p.id === cur[1], text: p.name }))); };
+  sb.onchange = fill; fill();
+  const rem = h("input", { type: "checkbox" }), close = () => m.remove();
+  const err = h("div", { class: "hint", style: "color:var(--danger,#b3261e)" });
+  const go = h("button", { class: "btn primary", onclick: async () => {
+    const spec = sb.value + (sp.value ? ":" + sp.value : "");
+    try { await post(`/api/job/${j.id}/resume`, { cookies: spec, remember: rem.checked }); close(); toast("Téléchargement relancé avec la session " + sb.selectedOptions[0].text); poll(); } catch (e) { err.textContent = e.message; }
+  } }, "Autoriser et relancer");
+  const m = h("div", { class: "modal", onclick: e => { if (e.target === m) close(); } }, h("div", { class: "box", role: "dialog", "aria-modal": "true" },
+    h("h2", { text: "Session du navigateur requise" }),
+    h("div", { text: j.error }),
+    h("div", { class: "hint", text: "Avec votre accord, SAMORY lira les cookies de ce navigateur, sur cet ordinateur uniquement, pour ce téléchargement. Ils ne sont ni copiés, ni envoyés, ni écrits dans les journaux. Vous restez connecté dans le navigateur ; aucun fichier à manipuler." }),
+    fld("Navigateur", sb, "Si Chrome ou Edge refuse (cookies protégés), fermez-le ou choisissez Firefox."), fld("Profil", sp),
+    h("label", { class: "hint" }, rem, " Mémoriser ce choix pour les prochains téléchargements (modifiable dans Réglages)"),
+    err, h("div", { class: "row" }, go, h("button", { class: "btn", onclick: close }, "Annuler"))));
+  document.body.append(m);
 }
