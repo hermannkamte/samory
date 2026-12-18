@@ -82,7 +82,7 @@ class Service:
         if path == "/api/probe":
             from . import sources
             security.check_url(q.get("url", ""))
-            d = sources.route(q["url"]); p = d.get("probe") or sources.probe_head(d["url"])
+            d = sources.route(q["url"], proxy=m.cfg.get("proxy", "")); p = d.get("probe") or sources.probe_head(d["url"], proxy=m.cfg.get("proxy", ""))
             return {"decision": {k: v for k, v in d.items() if k != "probe"}, "size": (p or {}).get("size"), "name": (p or {}).get("name"), "ranges": (p or {}).get("ranges")}
         if path == "/api/add" and method == "POST":
             return m.add(b.get("url", ""), b.get("mode", "auto"), b.get("dest_sub"), b.get("priority", 0), b.get("start_at"),

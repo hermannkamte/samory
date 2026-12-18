@@ -27,6 +27,7 @@ class _Run:
     def __init__(self, proc):
         self.proc, self.st = proc, Status("active")
         self.title = ""; self.log = []; self.path = ""; self.stopped = False
+        self.cum = 0; self.last = 0; self.prev_total = 0; self.last_total = 0
         self.t0 = time.time()
 
 
@@ -93,8 +94,12 @@ class YtdlpEngine:
             if line.startswith(PREFIX + "P "):
                 p = line.split()[1:]
                 done, tot, est, spd, eta = (p + ["NA"] * 5)[:5]
-                total = to_float(tot) or to_float(est)
-                run.st.update(done=int(to_float(done)), total=int(total), speed=int(to_float(spd)),
+                total = to_float(tot) or to_float(est); d = to_float(done)
+                if d >= run.last: run.cum += d - run.last
+                else:                                   # nouveau flux (ex. audio après vidéo) : le compteur yt-dlp repart de zéro
+                    run.prev_total += run.last_total or run.last; run.cum += d
+                run.last, run.last_total = d, total or d
+                run.st.update(done=int(run.cum), total=int(run.prev_total + (total or d)), speed=int(to_float(spd)),
                               eta=int(to_float(eta)) if to_float(eta) else None, conns=1)
             elif line.startswith(PREFIX + "T "):
                 run.title = line[len(PREFIX) + 2:]; run.st["name"] = run.title
@@ -116,7 +121,10 @@ class YtdlpEngine:
             st["state"] = "paused"
         elif rc == 0:
             st["state"] = "done"; st["path"] = run.path
-            if st["total"]: st["done"] = st["total"]
+            try:
+                size = os.path.getsize(run.path) if run.path else 0
+                st["done"] = max(st["done"], size); st["total"] = max(st["total"], st["done"])
+            except OSError: pass
         else:
             errs = [l for l in run.log if "ERROR" in l] or run.log
             st["state"] = "error"; st["error"] = security.redact((errs[-1] if errs else f"code {rc}"))[:200]

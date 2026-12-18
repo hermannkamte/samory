@@ -93,7 +93,7 @@ class Aria2Engine:
             o.update({"http-user": auth["user"], "http-passwd": auth.get("password", ""),
                       "ftp-user": auth["user"], "ftp-passwd": auth.get("password", "")})
         if self.cfg.get("proxy"):
-            o["all-proxy"] = self.cfg["proxy"]
+            o["all-proxy"] = self.cfg["proxy"]; o["no-proxy"] = self.cfg.get("no_proxy", "")
             if self.cfg.get("proxy_user"):
                 o["all-proxy-user"] = self.cfg["proxy_user"]; o["all-proxy-passwd"] = self.cfg.get("proxy_pass", "")
         return o

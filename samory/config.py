@@ -10,7 +10,7 @@ DEFAULTS = {
     "economy_mode": False,
     "daily_cap_mb": 0, "monthly_cap_mb": 0,   # 0 = pas de plafond
     "network_profile": "normal",
-    "proxy": "",                          # http://host:port ; l'authentification se règle via proxy_user/proxy_pass
+    "proxy": "", "no_proxy": "",                          # http://host:port ; l'authentification se règle via proxy_user/proxy_pass
     "proxy_user": "", "proxy_pass": "",
     "aria2_path": "", "ytdlp_path": "", "ffmpeg_path": "",
     "verify_checksum": True,

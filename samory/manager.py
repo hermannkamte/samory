@@ -78,7 +78,7 @@ class Manager:
         if filename: filename = security.safe_filename(filename)
         if checksum and not str(checksum).lower().startswith(("sha-1=", "sha-256=", "sha-512=", "md5=")):
             raise security.Rejected("checksum attendu au format sha-256=<hex>")
-        d = sources.route(url, headers, probe=mode == "auto")
+        d = sources.route(url, headers, probe=mode == "auto", proxy=self.cfg.get("proxy", ""))
         url = d["url"]
         eng = engine or d["engine"]
         if eng not in self.engines: raise security.Rejected("moteur inconnu")
@@ -217,7 +217,7 @@ class Manager:
         try:
             os.makedirs(job["dest"], exist_ok=True)
             if job["engine"] == "aria2" and job["kind"] == "http":     # taille/nom réels + détection « déjà présent » (économie de données)
-                p = sources.probe_head(job["url"], job.get("headers"))
+                p = sources.probe_head(job["url"], job.get("headers"), proxy=self.cfg.get("proxy", ""))
                 if p:
                     with self.lock: j["est_size"] = p["size"] or j.get("est_size")
                     name = job.get("filename") or (p["name"] and security.safe_filename(p["name"]))

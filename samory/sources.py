@@ -83,12 +83,13 @@ def _ytdlp_matches(url: str) -> bool:
         return False
 
 
-def probe_head(url: str, headers: dict | None = None, timeout=8):
+def probe_head(url: str, headers: dict | None = None, timeout=8, proxy: str = ""):
     """HEAD (repli GET Range 0-0) : content-type, taille, Accept-Ranges, nom. Retourne None si inaccessible."""
     for method, extra in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"})):
         try:
             req = urllib.request.Request(url, method=method, headers={"User-Agent": "Samory/4", **(headers or {}), **extra})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}) if proxy else urllib.request.ProxyHandler())
+            with opener.open(req, timeout=timeout) as r:
                 cl = r.headers.get("Content-Range", "").split("/")[-1] or r.headers.get("Content-Length")
                 cd = r.headers.get("Content-Disposition", "")
                 m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd)
@@ -100,7 +101,7 @@ def probe_head(url: str, headers: dict | None = None, timeout=8):
     return None
 
 
-def route(url: str, headers: dict | None = None, probe=True) -> Decision:
+def route(url: str, headers: dict | None = None, probe=True, proxy: str = "") -> Decision:
     for _, name, match, resolve in REGISTRY.adapters:
         try:
             if match(url):
@@ -129,7 +130,7 @@ def route(url: str, headers: dict | None = None, probe=True) -> Decision:
     if ext in EXT2KIND:
         return Decision("aria2", "http", f"fichier direct ({EXT2KIND[ext]})", url, category=EXT2KIND[ext])
     if probe:
-        p = probe_head(url, headers)
+        p = probe_head(url, headers, proxy=proxy)
         if p:
             t = p["type"]
             if t in ("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl"):
