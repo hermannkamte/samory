@@ -51,5 +51,17 @@ def C(theme):
     h=B(theme,"B C").replace('<div class="mark">SA</div>','<div class="mark">HK.</div>').replace('Download Controller','SAMORY / DOWNLOAD CONTROLLER')
     for i,(a,n,c) in enumerate(NAV): h=h.replace(f'<span>{n}</span>',f'<span>{i+1:02d}  {n}</span>',1)
     return h
+def D(theme):
+    """B (ergonomie IDM/FDM) + identité HKA : rail noir, bandeau de métriques compactes, barre d'outils, tableau, détail, barre d'état ; thèmes Auto/Clair/Sombre."""
+    h=B(theme,"B D")
+    mini=''.join(f'<div class="mini"><div class="k-top">{ic(i,"s")}{t}</div><div class="mv">{v}<small>{u}</small></div><div class="k-s">{s}</div></div>' for t,v,u,s,i in [("Vitesse","22,1"," Mo/s","moy. 18,4 · pic 31","gauge"),("Actifs / file","3 / 2","","1 pause · 1 erreur","list"),("Aujourd'hui","4,7"," Go","sur 10 Go · mois 61/200","net"),("Économie","Off","","profil normal · limite —","eco")])
+    spark='<svg viewBox="0 0 300 46" preserveAspectRatio="none" style="width:100%;height:46px"><path d="M0 34 C30 20 45 28 70 14 S115 25 140 13 S190 30 215 17 S270 10 300 16 L300 46 L0 46Z" fill="var(--accent-soft)"/><path d="M0 34 C30 20 45 28 70 14 S115 25 140 13 S190 30 215 17 S270 10 300 16" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>'
+    strip=f'<div class="strip">{mini}<div class="mini spark"><div class="k-top">Débit · 5 min (mesuré)</div>{spark}</div></div>'
+    h=h.replace('<div style="display:flex;gap:8px;padding:10px 14px;background:var(--bg)">',strip+'<div style="display:flex;gap:8px;padding:10px 14px;background:var(--bg)">',1)
+    h=h.replace('<button>Auto</button><button class="on">Clair</button><button>Sombre</button>','<button class="on">Auto</button><button>Clair</button><button>Sombre</button>')
+    h=h.replace('<span style="margin-left:auto">','<span style="margin-left:auto">Thème : Auto (suit Windows) · ')
+    return h
+for th in ("light","dark"):
+    open(f"D-{th}.html","w").write(D(th))
 for th in ("light","dark"):
     open(f"A-{th}.html","w").write(A(th)); open(f"B-{th}.html","w").write(B(th)); open(f"C-{th}.html","w").write(C(th))

@@ -1,0 +1,17 @@
+name: diag-windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/samory-fix-ytdlp]
+    paths: ["packaging/win_diag.py", ".github/workflows/diag-windows.yml", "samory/**"]
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python packaging/fetch_engines.py packaging/engines
+      - run: python -u packaging/win_diag.py
+        env: { PYTHONIOENCODING: "cp1252" }
