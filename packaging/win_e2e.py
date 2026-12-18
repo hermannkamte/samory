@@ -105,10 +105,11 @@ pz = REL / "SAMORY-Portable-x64.zip"; pdir = ROOT / "portable"; shutil.rmtree(pd
 zipfile.ZipFile(pz).extractall(pdir); pe = pdir / "Samory" / "Samory.exe"
 check("portable : exe + flag", pe.exists() and (pdir / "Samory" / "portable.flag").exists())
 shutil.rmtree(HOME, ignore_errors=True)
+os.environ["SAMORY_HOME"] = str(pdir / "Samory" / "data")      # le client de test lit le service.json du portable
 c = start_service(pe)
 check("portable : données dans son dossier", (pdir / "Samory" / "data" / "service.json").exists() and not HOME.exists())
 r = c.post("/api/add", {"url": o.url("/dl/small.bin"), "force": True}); check("portable : téléchargement", wait(lambda: job(c, r["id"])["status"] == "done", 90))
-kill_all()
+kill_all(); os.environ.pop("SAMORY_HOME")
 
 # --- 8. désinstallation -------------------------------------------------------
 subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES"], check=True); time.sleep(3)
