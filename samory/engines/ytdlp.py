@@ -39,7 +39,7 @@ def _env():
 def hint(msg: str, cmd=None, deno=None) -> str:
     """Traduit les erreurs fréquentes en cause exploitable."""
     m = msg.lower()
-    if "sign in to confirm" in m or "not a bot" in m: return msg + " — la plateforme demande une connexion ; activez les cookies du navigateur (extension) ou connectez-vous."
+    if "sign in to confirm" in m or "not a bot" in m: return msg + " — la plateforme demande une connexion ; autorisez la lecture des cookies du navigateur dans Réglages (option « Session navigateur ») ou connectez-vous dans ce navigateur."
     if "requested format is not available" in m or "no video formats" in m:
         return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
     if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."
@@ -102,6 +102,9 @@ class YtdlpEngine:
             c += ["--limit-rate", f"{eff['speed_limit_kbps']}K"]
         if self.cfg.get("proxy"):
             c += ["--proxy", self.cfg["proxy"]]
+        cb = (self.cfg.get("cookies_from_browser") or "").strip().lower()      # opt-in explicite (plateformes qui exigent une session)
+        if cb in ("chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"):
+            c += ["--cookies-from-browser", cb]
         for k, v in security.check_headers(job.get("headers")).items():
             c += ["--add-headers", f"{k}:{v}"]
         auth = job.get("auth") or {}

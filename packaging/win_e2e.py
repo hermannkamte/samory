@@ -88,6 +88,14 @@ hid = c.post("/api/add", {"url": o.url("/hls/p.m3u8")})["id"]
 check("HLS routé vers yt-dlp", job(c, hid)["engine"] == "ytdlp")
 check("HLS terminé", wait(lambda: job(c, hid)["status"] == "done", 120), str(job(c, hid)))
 
+for mode in ("audio", "video"):
+    aid = c.post("/api/add", {"url": o.url("/hls/p.m3u8"), "mode": mode, "force": True})["id"]
+    check(f"mode {mode} routé vers yt-dlp", job(c, aid)["engine"] == "ytdlp")
+    check(f"mode {mode} terminé", wait(lambda: job(c, aid)["status"] == "done", 120), str(job(c, aid).get("error")))
+    check(f"mode {mode} : fichier {'mp3' if mode == 'audio' else 'mp4'}", job(c, aid)["path"].lower().endswith(".mp3" if mode == "audio" else ".mp4"))
+st = c.state(); check("versions affichées", st["engines"]["aria2"]["version"] and st["engines"]["ytdlp"]["version"] and st["ffmpeg_version"], json.dumps(st["engines"]))
+check("deno détecté", st["deno"])
+
 # --- 5. hôte natif par stdio --------------------------------------------------
 p = subprocess.Popen([str(APP / "samory-host.exe")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 msg = json.dumps({"cmd": "ping"}).encode(); p.stdin.write(struct.pack("=I", len(msg)) + msg); p.stdin.flush()
