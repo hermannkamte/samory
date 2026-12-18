@@ -43,6 +43,7 @@ def hint(msg: str, cmd=None, deno=None) -> str:
     if "requested format is not available" in m or "no video formats" in m:
         return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
     if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."
+    if "audio codec" in m and "ffprobe" in m: return msg + " — la source ne contient pas de piste audio exploitable (choisissez le mode Vidéo)."
     if "drm" in m: return msg + " — contenu protégé par DRM : non pris en charge."
     if "ffmpeg" in m and ("not found" in m or "not installed" in m): return msg + " — FFmpeg introuvable."
     return msg

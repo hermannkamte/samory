@@ -45,7 +45,7 @@ try:
 except subprocess.TimeoutExpired:
     rc = "timeout"; subprocess.run(["tasklist"]); lg = HOME / "samory.log"; print(lg.read_text(errors="replace") if lg.exists() else "pas de samory.log")
 check("installateur code 0", rc == 0, rc)
-for f in ("Samory.exe", "samory-host.exe", "bin/aria2c.exe", "bin/yt-dlp.exe", "bin/ffmpeg.exe", "extension/chromium/manifest.json", "extension/firefox/manifest.json"):
+for f in ("Samory.exe", "samory-host.exe", "bin/aria2c.exe", "bin/yt-dlp.exe", "bin/ffmpeg.exe", "bin/ffprobe.exe", "extension/chromium/manifest.json", "extension/firefox/manifest.json"):
     check("fichier installé " + f, (APP / f).exists())
 desk = pathlib.Path(os.environ["USERPROFILE"]) / "Desktop" / "SAMORY.lnk"
 pub = pathlib.Path(os.environ.get("PUBLIC", "C:/Users/Public")) / "Desktop" / "SAMORY.lnk"
@@ -82,7 +82,7 @@ check("reprise sans re-transfert complet", o.served["/dl/big.bin"] < len(big) * 
 
 # --- 4. HLS (yt-dlp + ffmpeg embarqués) --------------------------------------
 hd = ROOT / "hls"; hd.mkdir(exist_ok=True)
-subprocess.run([str(APP / "bin/ffmpeg.exe"), "-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=15", "-c:v", "libx264", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(hd / "p.m3u8")], check=True)
+subprocess.run([str(APP / "bin/ffmpeg.exe"), "-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=15", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-c:a", "aac", "-shortest", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(hd / "p.m3u8")], check=True)
 for f in hd.iterdir(): o.add("/hls/" + f.name, f.read_bytes())
 hid = c.post("/api/add", {"url": o.url("/hls/p.m3u8")})["id"]
 check("HLS routé vers yt-dlp", job(c, hid)["engine"] == "ytdlp")
