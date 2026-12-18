@@ -34,3 +34,4 @@ r = subprocess.run([str(ENG / "yt-dlp.exe"), "-v", "--ignore-config", "--js-runt
 print((r.stdout or "")[-3500:], "\n--stderr--\n", (r.stderr or "")[-3500:])
 m.shutdown()
 print("\nSYNTHÈSE", {k: v["status"] for k, v in res.items()})
+# relance
