@@ -1,0 +1,160 @@
+"""yt-dlp (+ FFmpeg) pour les sources multimédias. Pause = arrêt du processus ; reprise = relance (yt-dlp reprend les .part).
+Aucun --exec, aucun fichier de configuration utilisateur (--ignore-config), URL passée après « -- »."""
+import os, subprocess, sys, threading, time, shutil, json
+from .. import security
+from .base import EngineError, Status, which, popen
+
+PREFIX = "SAMORY"
+
+
+def _resolve(configured: str):
+    p = which("yt-dlp", configured)
+    if p:
+        return [p]
+    try:
+        import yt_dlp  # noqa: F401
+        return [sys.executable, "-m", "yt_dlp"]
+    except ImportError:
+        return None
+
+
+def to_float(x):
+    try: return float(x)
+    except (TypeError, ValueError): return 0.0
+
+
+class _Run:
+    def __init__(self, proc):
+        self.proc, self.st = proc, Status("active")
+        self.title = ""; self.log = []; self.path = ""; self.stopped = False
+        self.cum = 0; self.last = 0; self.prev_total = 0; self.last_total = 0
+        self.t0 = time.time()
+
+
+class YtdlpEngine:
+    name = "ytdlp"
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.cmd = _resolve(cfg.get("ytdlp_path", ""))
+        self.ffmpeg = which("ffmpeg", cfg.get("ffmpeg_path", ""))
+        self.runs: dict[str, _Run] = {}
+        self._n = 0
+        self._lock = threading.Lock()
+
+    def available(self) -> bool:
+        return bool(self.cmd)
+
+    def build(self, job: dict, eff: dict) -> list:
+        mode = job.get("mode", "video")
+        out = job["dest"]
+        pl = mode.startswith("playlist")
+        audio = mode in ("audio", "playlist_audio")
+        c = list(self.cmd) + ["--ignore-config", "--newline", "--continue", "--no-mtime", "--windows-filenames",
+                              "--progress-template", f"download:{PREFIX}P %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s",
+                              "--print", f"before_dl:{PREFIX}T %(title)s", "--print", f"after_move:{PREFIX}F %(filepath)s", "--no-simulate",
+                              "--retries", "5", "--fragment-retries", "10",
+                              "--yes-playlist" if pl else "--no-playlist"]
+        if self.ffmpeg:
+            c += ["--ffmpeg-location", self.ffmpeg]
+        if audio:
+            c += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0" if not eff["economy"] else "5"]
+        else:
+            h = 480 if eff["economy"] else None
+            fmt = f"bv*[height<={h}]+ba/b[height<={h}]/b" if h else "bv*+ba/b"
+            c += ["-f", fmt, "--merge-output-format", "mp4"]
+        tmpl = "%(playlist_index)s - %(title).150B.%(ext)s" if pl else "%(title).150B.%(ext)s"
+        c += ["-o", os.path.join(out, tmpl)]
+        if eff["speed_limit_kbps"]:
+            c += ["--limit-rate", f"{eff['speed_limit_kbps']}K"]
+        if self.cfg.get("proxy"):
+            c += ["--proxy", self.cfg["proxy"]]
+        for k, v in security.check_headers(job.get("headers")).items():
+            c += ["--add-headers", f"{k}:{v}"]
+        auth = job.get("auth") or {}
+        if auth.get("user"):
+            c += ["--username", auth["user"], "--password", auth.get("password", "")]
+        return c + ["--", job["url"]]
+
+    def start(self, job: dict, eff: dict) -> str:
+        if not self.cmd:
+            raise EngineError("yt-dlp introuvable")
+        os.makedirs(job["dest"], exist_ok=True)
+        proc = popen(self.build(job, eff), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                     encoding="utf-8", errors="replace", bufsize=1, stdin=subprocess.DEVNULL)
+        with self._lock:
+            self._n += 1; h = f"yt{self._n}"
+            run = self.runs[h] = _Run(proc)
+        threading.Thread(target=self._read, args=(run,), daemon=True).start()
+        return h
+
+    def _read(self, run: _Run):
+        for line in run.proc.stdout:
+            line = line.strip()
+            if line.startswith(PREFIX + "P "):
+                p = line.split()[1:]
+                done, tot, est, spd, eta = (p + ["NA"] * 5)[:5]
+                total = to_float(tot) or to_float(est); d = to_float(done)
+                if d >= run.last: run.cum += d - run.last
+                else:                                   # nouveau flux (ex. audio après vidéo) : le compteur yt-dlp repart de zéro
+                    run.prev_total += run.last_total or run.last; run.cum += d
+                run.last, run.last_total = d, total or d
+                run.st.update(done=int(run.cum), total=int(run.prev_total + (total or d)), speed=int(to_float(spd)),
+                              eta=int(to_float(eta)) if to_float(eta) else None, conns=1)
+            elif line.startswith(PREFIX + "T "):
+                run.title = line[len(PREFIX) + 2:]; run.st["name"] = run.title
+            elif line.startswith(PREFIX + "F "):
+                run.path = line[len(PREFIX) + 2:]
+            elif line:
+                run.log.append(line); run.log = run.log[-15:]
+        run.proc.wait()
+
+    def status(self, h: str) -> Status:
+        run = self.runs.get(h)
+        if not run:
+            return Status("error", error="processus inconnu")
+        rc = run.proc.poll()
+        st = run.st
+        if rc is None:
+            st["state"] = "active"
+        elif run.stopped:
+            st["state"] = "paused"
+        elif rc == 0:
+            st["state"] = "done"; st["path"] = run.path
+            try:
+                size = os.path.getsize(run.path) if run.path else 0
+                st["done"] = max(st["done"], size); st["total"] = max(st["total"], st["done"])
+            except OSError: pass
+        else:
+            errs = [l for l in run.log if "ERROR" in l] or run.log
+            st["state"] = "error"; st["error"] = security.redact((errs[-1] if errs else f"code {rc}"))[:200]
+        return st
+
+    def stop(self, h: str):
+        run = self.runs.get(h)
+        if run and run.proc.poll() is None:
+            run.stopped = True
+            run.proc.terminate()
+            try: run.proc.wait(5)
+            except Exception: run.proc.kill()
+
+    pause = stop
+    cancel = stop
+
+    def forget(self, h): self.runs.pop(h, None)
+
+    def shutdown(self):
+        for h in list(self.runs): self.stop(h)
+
+    def probe(self, url: str, timeout=40) -> dict | None:
+        """Estimation préalable (métadonnées seulement, aucun média téléchargé)."""
+        if not self.cmd: return None
+        try:
+            r = subprocess.run(self.cmd + ["--ignore-config", "--no-playlist", "-J", "--skip-download", "--", url],
+                               capture_output=True, text=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode != 0: return None
+            j = json.loads(r.stdout)
+            return {"title": j.get("title"), "size": j.get("filesize") or j.get("filesize_approx"), "duration": j.get("duration"),
+                    "extractor": j.get("extractor_key")}
+        except Exception:
+            return None

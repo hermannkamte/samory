@@ -1,0 +1,311 @@
+"""Noyau : file d'attente, ordonnancement, moteurs, plafonds, doublons, historique. Aucune dépendance à l'interface."""
+import os, threading, time, uuid, urllib.parse, pathlib
+from . import config, paths, security, sources, store
+from .engines.aria2 import Aria2Engine
+from .engines.ytdlp import YtdlpEngine
+from .engines.base import EngineError
+from .netgov import Governor
+from .usage import Usage
+
+ACTIVE = ("starting", "active")
+FINAL = ("done", "error", "cancelled")
+PERSIST = ("id", "url", "kind", "engine", "mode", "dest", "status", "priority", "start_at", "title", "total", "done", "error",
+           "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed")
+
+
+def url_key(url: str, mode: str = "") -> str:
+    u = urllib.parse.urlparse(url.strip())
+    if u.scheme == "magnet":
+        q = urllib.parse.parse_qs(u.query).get("xt", [url])[0].lower()
+        return "magnet:" + q
+    return f"{u.scheme.lower()}://{(u.hostname or '').lower()}{':%d' % u.port if u.port else ''}{u.path.rstrip('/') or '/'}?{u.query}|{mode}"
+
+
+class Manager:
+    def __init__(self, cfg: dict | None = None, poll=1.0):
+        self.cfg = cfg or config.load()
+        self.poll = poll
+        self.engines = {"aria2": Aria2Engine(self.cfg), "ytdlp": YtdlpEngine(self.cfg)}
+        self.gov = Governor(self.cfg)
+        self.usage = Usage()
+        self.lock = threading.RLock()
+        self.qpath, self.hpath, self.spath = paths.file("queue.json"), paths.file("history.json"), paths.file("secrets.json")
+        self.jobs: dict[str, dict] = {j["id"]: j for j in store.read(self.qpath, [])}
+        self.handles: dict[str, str] = {}          # job id -> handle moteur (volatile)
+        self.base: dict[str, int] = {}             # job id -> (octets déjà comptés) pour la consommation réelle
+        self.queue_paused = False
+        self.stop_evt = threading.Event()
+        self.thread = None
+        self.dirty = False
+        self.plugins = sources.load_plugins()
+        for j in self.jobs.values():               # reprise après arrêt : ce qui tournait redevient « en file » (reprise sans retransfert)
+            if j["status"] in ACTIVE:
+                j["status"] = "queued"; j["reason"] = "reprise après redémarrage"
+            j.setdefault("speed", 0); j.setdefault("conns", 0); j.setdefault("eta", None)
+
+    # ── cycle de vie ────────────────────────────────────────────────────
+    def start(self):
+        if self.thread: return
+        self.thread = threading.Thread(target=self._loop, name="samory-manager", daemon=True)
+        self.thread.start()
+
+    def shutdown(self):
+        self.stop_evt.set()
+        if self.thread: self.thread.join(5)
+        with self.lock:
+            for jid, j in self.jobs.items():
+                if j["status"] in ACTIVE:
+                    h = self.handles.get(jid)
+                    if h and j["engine"] == "ytdlp": self.engines["ytdlp"].stop(h)
+                    j["status"] = "queued"; j["reason"] = "interrompu à la fermeture"
+            self._persist(force=True)
+        for e in self.engines.values():
+            if hasattr(e, "shutdown"): e.shutdown()
+        self.usage.flush()
+
+    def reload_config(self, cfg: dict):
+        self.cfg.clear(); self.cfg.update(cfg)
+        for e in self.engines.values(): e.cfg = self.cfg
+        if self.engines["aria2"].proc:
+            self.engines["aria2"].set_limit(config.effective(self.cfg)["speed_limit_kbps"])
+
+    # ── commandes ───────────────────────────────────────────────────────
+    def add(self, url, mode="auto", dest_sub=None, priority=0, start_at=None, headers=None, auth=None,
+            filename=None, checksum=None, force=False, local_file=None, engine=None) -> dict:
+        url = security.check_url(url)
+        headers = security.check_headers(headers)
+        dest = security.check_dest(self.cfg["output_dir"], dest_sub)
+        if filename: filename = security.safe_filename(filename)
+        if checksum and not str(checksum).lower().startswith(("sha-1=", "sha-256=", "sha-512=", "md5=")):
+            raise security.Rejected("checksum attendu au format sha-256=<hex>")
+        d = sources.route(url, headers, probe=mode == "auto", proxy=self.cfg.get("proxy", ""))
+        url = d["url"]
+        eng = engine or d["engine"]
+        if eng not in self.engines: raise security.Rejected("moteur inconnu")
+        m = mode if mode != "auto" else ("video" if eng == "ytdlp" else "file")
+        key = url_key(url, m)
+        with self.lock:
+            for j in self.jobs.values():
+                if j["key"] == key and j["status"] not in FINAL:
+                    return {**self.view(j), "duplicate": "déjà dans la file"}
+            if self.cfg.get("skip_duplicates") and not force:
+                for h in store.read(self.hpath, []):
+                    if h.get("key") == key and h.get("path") and os.path.isfile(h["path"]):
+                        return {"id": None, "duplicate": "déjà téléchargé", "path": h["path"], "title": h.get("title"), "status": "done"}
+            j = {"id": uuid.uuid4().hex[:10], "url": url, "kind": d["kind"], "engine": eng, "mode": m, "dest": dest,
+                 "status": "scheduled" if start_at and start_at > time.time() else "queued", "priority": int(priority),
+                 "start_at": start_at, "title": filename or "", "total": 0, "done": 0, "error": "", "created": time.time(), "finished": None,
+                 "path": "", "filename": filename, "checksum": checksum, "est_size": (d.get("probe") or {}).get("size"), "reason": d["reason"],
+                 "key": key, "category": d.get("category", ""), "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
+            if local_file: j["local_file"] = local_file
+            self.jobs[j["id"]] = j
+            if headers or auth:
+                store.update(self.spath, {}, lambda s: s.update({j["id"]: {"headers": headers, "auth": auth or {}}}), private=True)
+            self.dirty = True
+            self._persist(force=True)
+            return self.view(j)
+
+    def _get(self, jid):
+        j = self.jobs.get(jid)
+        if not j: raise KeyError(jid)
+        return j
+
+    def pause(self, jid):
+        with self.lock:
+            j = self._get(jid); h = self.handles.get(jid)
+            if j["status"] in ("queued", "scheduled"): j["status"] = "paused"
+            elif j["status"] in ACTIVE and h:
+                if j["engine"] == "aria2": self.engines["aria2"].pause(h)
+                else: self.engines["ytdlp"].stop(h)
+                j["status"] = "paused"; j["speed"] = 0
+            self.dirty = True
+
+    def resume(self, jid):
+        with self.lock:
+            j = self._get(jid)
+            if j["status"] != "paused" and not (j["status"] in ("error", "cancelled")): return
+            h = self.handles.get(jid)
+            if j["status"] == "paused" and h and j["engine"] == "aria2":
+                self.engines["aria2"].resume(h); j["status"] = "active"
+            else:
+                j["status"] = "queued"; j["error"] = ""; j["reason"] = "reprise demandée"
+                if h and j["engine"] == "aria2": self.engines["aria2"].cancel(h)
+                self.handles.pop(jid, None)
+            self.dirty = True
+
+    def cancel(self, jid, delete_partial=False):
+        with self.lock:
+            j = self._get(jid); h = self.handles.pop(jid, None)
+            if h: self.engines[j["engine"]].cancel(h)
+            j["status"] = "cancelled"; j["speed"] = 0; j["finished"] = time.time()
+            self._drop_secrets(jid); self.dirty = True
+
+    def remove(self, jid):
+        with self.lock:
+            j = self._get(jid)
+            if j["status"] in ACTIVE + ("paused",): self.cancel(jid)
+            self.jobs.pop(jid, None); self._drop_secrets(jid); self.dirty = True
+
+    def set_priority(self, jid, p):
+        with self.lock: self._get(jid)["priority"] = int(p); self.dirty = True
+
+    def schedule(self, jid, start_at):
+        with self.lock:
+            j = self._get(jid); j["start_at"] = start_at
+            if j["status"] in ("queued", "scheduled"): j["status"] = "scheduled" if start_at and start_at > time.time() else "queued"
+            self.dirty = True
+
+    def clear_finished(self):
+        with self.lock:
+            for jid in [i for i, j in self.jobs.items() if j["status"] in FINAL]: self.jobs.pop(jid)
+            self.dirty = True
+
+    def set_queue_paused(self, v: bool): self.queue_paused = bool(v)
+
+    def _drop_secrets(self, jid):
+        store.update(self.spath, {}, lambda s: s.pop(jid, None), private=True)
+
+    # ── boucle ──────────────────────────────────────────────────────────
+    def _loop(self):
+        n = 0
+        while not self.stop_evt.wait(self.poll):
+            try:
+                self.tick(); n += 1
+                if n % 2 == 0: self._persist(); self.usage.flush()
+            except Exception as e:                      # la boucle ne doit jamais mourir
+                self.last_error = security.redact(str(e))
+
+    def tick(self):
+        with self.lock:
+            eff = config.effective(self.cfg)
+            total_speed = 0
+            for jid, j in list(self.jobs.items()):
+                if j["status"] in ACTIVE and jid in self.handles:
+                    self._poll(j, eff); total_speed += j.get("speed", 0)
+            self.usage.sample(total_speed)
+            caps = self.usage.caps(self.cfg)
+            capped = caps["daily_exceeded"] or caps["monthly_exceeded"]
+            now = time.time()
+            if capped:
+                for jid, j in self.jobs.items():
+                    if j["status"] in ACTIVE and jid in self.handles:
+                        self.pause(jid); j["status"] = "paused"; j["reason"] = "plafond de consommation atteint"; j["cap"] = True
+            else:
+                for jid, j in self.jobs.items():
+                    if j.get("cap") and j["status"] == "paused":
+                        j["cap"] = False; self.resume(jid)
+            for j in self.jobs.values():
+                if j["status"] == "scheduled" and j.get("start_at") and j["start_at"] <= now: j["status"] = "queued"
+            if self.queue_paused or capped: return
+            free = eff["max_concurrent"] - sum(1 for j in self.jobs.values() if j["status"] in ACTIVE)
+            if free <= 0: return
+            ready = sorted((j for j in self.jobs.values() if j["status"] == "queued"), key=lambda j: (-j["priority"], j["created"]))
+            for j in ready[:free]:
+                est = j.get("est_size") or 0
+                if est and self.cfg.get("daily_cap_mb") and caps["today"] + est > caps["daily_cap"]:
+                    j["reason"] = "dépasserait le plafond journalier (estimation préalable)"; continue
+                ok, why = self.gov.admit(j)
+                if not ok: j["reason"] = why; continue
+                j["status"] = "starting"; j["reason"] = ""
+                threading.Thread(target=self._launch, args=(j["id"],), daemon=True).start()
+
+    def _launch(self, jid):
+        with self.lock:
+            j = self.jobs.get(jid); eff = config.effective(self.cfg)
+            if not j or j["status"] != "starting": return
+            job = dict(j); job.update(store.read(self.spath, {}).get(jid, {}))
+        try:
+            os.makedirs(job["dest"], exist_ok=True)
+            if job["engine"] == "aria2" and job["kind"] == "http":     # taille/nom réels + détection « déjà présent » (économie de données)
+                p = sources.probe_head(job["url"], job.get("headers"), proxy=self.cfg.get("proxy", ""))
+                if p:
+                    with self.lock: j["est_size"] = p["size"] or j.get("est_size")
+                    name = job.get("filename") or (p["name"] and security.safe_filename(p["name"]))
+                    if name and p["size"]:
+                        f = os.path.join(job["dest"], name)
+                        if os.path.isfile(f) and os.path.getsize(f) == p["size"] and not os.path.exists(f + ".aria2"):
+                            with self.lock: self._finish(j, {"path": f, "total": p["size"], "done": p["size"], "name": name}, already=True)
+                            return
+            eng = self.engines[job["engine"]]
+            if not eng.available():
+                raise EngineError(f"moteur {job['engine']} indisponible")
+            h = eng.start(job, eff)
+            with self.lock:
+                if j["status"] != "starting":          # annulé pendant le lancement
+                    eng.cancel(h); return
+                self.handles[jid] = h; j["status"] = "active"; self.base[jid] = j.get("done", 0); j["_t0"] = time.time()
+        except Exception as e:
+            with self.lock:
+                j["status"] = "error"; j["error"] = security.redact(str(e))[:200]; j["finished"] = time.time()
+
+    def _poll(self, j, eff):
+        jid = j["id"]; eng = self.engines[j["engine"]]
+        st = eng.status(self.handles[jid])
+        if st.get("followed") and st["state"] == "done":     # torrent / magnet / metalink : la vraie charge suit
+            eng.forget(self.handles[jid]); self.handles[jid] = st["followed"]; self.base[jid] = 0
+            st = eng.status(self.handles[jid])
+        j["speed"], j["conns"], j["eta"] = st["speed"], st["conns"], st["eta"]
+        if st["total"]: j["total"] = st["total"]
+        if st["name"]: j["title"] = st["name"]
+        delta = max(0, st["done"] - self.base.get(jid, 0))
+        up = st.get("uploaded", 0)
+        if delta or up - j.get("uploaded", 0) > 0:
+            inc = delta + max(0, up - j.get("uploaded", 0))
+            self.usage.add(inc); self.gov.record(j, delta, max(0, up - j.get("uploaded", 0)))
+        self.base[jid] = max(self.base.get(jid, 0), st["done"]); j["done"] = max(j["done"], st["done"]) if j["engine"] == "aria2" else st["done"]
+        j["uploaded"] = up
+        self.dirty = True
+        if st["state"] == "done": self._finish(j, st)
+        elif st["state"] == "error":
+            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0
+            eng.forget(self.handles.pop(jid, "")); self._drop_secrets(jid)
+        elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
+
+    def _finish(self, j, st, already=False):
+        jid = j["id"]; h = self.handles.pop(jid, None)
+        if h: self.engines[j["engine"]].forget(h)
+        path = st.get("path") or os.path.join(j["dest"], st.get("name", ""))
+        problem = ""
+        try:
+            real = pathlib.Path(path).resolve(); root = pathlib.Path(j["dest"]).resolve()
+            if root != real and root not in real.parents: problem = "fichier hors du dossier de destination"
+        except OSError: pass
+        j.update(status="error" if problem else "done", error=problem, path=path, finished=time.time(), speed=0, eta=None, conns=0)
+        if st.get("total"): j["total"] = j["done"] = st["total"]
+        if already: j["reason"] = "déjà présent : aucun octet retransféré"
+        self._drop_secrets(jid)
+        if not problem:
+            entry = {"id": jid, "url": j["url"], "key": j["key"], "mode": j["mode"], "engine": j["engine"], "title": j["title"] or os.path.basename(path),
+                     "path": path, "size": j["total"], "time": time.strftime("%Y-%m-%d %H:%M"), "already": already}
+            store.update(self.hpath, [], lambda h: ([entry] + h)[:500])
+        self.dirty = True
+
+    # ── lecture ─────────────────────────────────────────────────────────
+    def view(self, j) -> dict:
+        v = {k: j.get(k) for k in PERSIST + ("speed", "conns", "eta")}
+        v["avg_speed"] = (j["done"] / max(1, time.time() - (j.get("_t0") or time.time()) )) if j["status"] in ACTIVE and j.get("_t0") else 0
+        v["remaining"] = max(0, (j["total"] or 0) - (j["done"] or 0)) if j["total"] else None
+        return v
+
+    def state(self) -> dict:
+        with self.lock:
+            eff = config.effective(self.cfg); jobs = [self.view(j) for j in self.jobs.values()]
+            jobs.sort(key=lambda v: (-(v["priority"] or 0), v["created"]))
+            c = self.usage.caps(self.cfg)
+            return {"jobs": jobs, "queue_paused": self.queue_paused, "effective": eff, "caps": c,
+                    "speed": sum(v["speed"] or 0 for v in jobs), "avg_speed": self.usage.avg_speed(60),
+                    "series": [round(s) for _, s in self.usage.samples[-120:]], "hours24": self.usage.last_24h(),
+                    "counts": {k: sum(1 for v in jobs if v["status"] in grp) for k, grp in
+                               {"active": ACTIVE, "queued": ("queued", "scheduled"), "paused": ("paused",), "done": ("done",), "failed": ("error", "cancelled")}.items()},
+                    "engines": {n: {"available": e.available(), "version": getattr(e, "version", "")} for n, e in self.engines.items()},
+                    "ffmpeg": bool(self.engines["ytdlp"].ffmpeg), "governor": self.gov.view(), "plugins": self.plugins,
+                    "adapters": sources.REGISTRY.names()}
+
+    def history(self): return store.read(self.hpath, [])
+
+    def clear_history(self): store.write(self.hpath, [])
+
+    def _persist(self, force=False):
+        if not (self.dirty or force): return
+        with self.lock:
+            store.write(self.qpath, [{k: j.get(k) for k in PERSIST} for j in self.jobs.values()]); self.dirty = False

@@ -1,0 +1,86 @@
+const api = globalThis.browser ?? globalThis.chrome;
+const $ = (id) => document.getElementById(id);
+const call = (m) => new Promise((r) => api.runtime.sendMessage(m, (v) => r(v || { ok: false })));
+const fmt = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(2) + " Go" : n >= 1048576 ? (n / 1048576).toFixed(1) + " Mo" : n >= 1024 ? Math.round(n / 1024) + " Ko" : (n || 0) + " o");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let tab = null, host = "", cfg = null;
+const say = (t, cls = "") => { const f = $("msg"); f.textContent = t; f.className = cls; };
+
+document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#tabs button,section").forEach((e) => e.classList.remove("on"));
+  b.classList.add("on"); $("p-" + b.dataset.tab).classList.add("on"); load(b.dataset.tab);
+}));
+
+function items(listId, rows, emptyId, emptyTxt) {
+  $(listId).innerHTML = rows.map((r, i) => `<li><input type="checkbox" data-i="${i}" aria-label="sélection"><div class="t"><b title="${esc(r.url)}">${esc(r.label)}</b><small>${esc(r.meta)}</small></div>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ""}</li>`).join("");
+  $(emptyId).textContent = rows.length ? "" : emptyTxt;
+}
+const selected = (listId, rows) => [...$(listId).querySelectorAll("input:checked")].map((c) => rows[+c.dataset.i]);
+let detRows = [], linkRows = [];
+
+async function load(t) {
+  if (t === "det") {
+    const r = await call({ type: "detected", tabId: tab.id });
+    detRows = (r.items || []).map((x) => ({ url: x.url, label: decodeURIComponent(x.url.split("?")[0].split("/").pop() || x.url), meta: `${x.type || "?"} · ${x.size ? fmt(x.size) : "taille inconnue"}`, tag: x.manifest ? "FLUX" : "MÉDIA" }));
+    items("l-det", detRows, "e-det", cfg._perm ? "Aucune ressource détectée sur cet onglet." : "Détection désactivée : activez-la dans Réglages."); $("n-det").textContent = detRows.length;
+  }
+  if (t === "links") {
+    const r = await call({ type: "links", tabId: tab.id }); const f = $("flt").value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+    linkRows = (r.items || []).filter((x) => !f.length || f.some((e) => x.url.toLowerCase().split("?")[0].endsWith(e))).map((x) => ({ url: x.url, label: x.text || x.url.split("/").pop() || x.url, meta: new URL(x.url).hostname }));
+    items("l-links", linkRows, "e-links", "Aucun lien sur cette page.");
+  }
+  if (t === "queue") await queue();
+  if (t === "set") await settings();
+}
+async function queue() {
+  const r = await call({ type: "native", msg: { cmd: "state" } });
+  if (!r.ok) { $("l-queue").innerHTML = ""; $("e-queue").textContent = r.error || "Application indisponible"; return; }
+  $("s-speed").textContent = fmt(r.speed) + "/s"; $("s-act").textContent = r.counts.active; $("s-day").textContent = fmt(r.caps.today); $("n-q").textContent = r.counts.active + r.counts.queued;
+  $("l-queue").innerHTML = r.jobs.map((j) => { const p = j.total ? Math.min(100, (100 * j.done) / j.total) : 0; return `<li><div class="t"><b title="${esc(j.url)}">${esc(j.title || j.url)}</b><small>${esc(j.status)} · ${esc(j.engine)}${j.error ? " · " + esc(j.error) : ""} · ${p.toFixed(0)}%</small><div class="prog"><div style="width:${p}%"></div></div></div>
+    ${["active", "starting"].includes(j.status) ? `<button data-a="pause" data-id="${j.id}">❚❚</button>` : ["paused", "error", "queued"].includes(j.status) ? `<button data-a="resume" data-id="${j.id}">▶</button>` : ""}<button data-a="cancel" data-id="${j.id}" aria-label="annuler">✕</button></li>`; }).join("");
+  $("e-queue").textContent = r.jobs.length ? "" : "Aucun téléchargement.";
+  $("b-qpause").textContent = r.queue_paused ? "Reprendre la file" : "Pause file"; $("b-qpause").dataset.p = r.queue_paused ? "0" : "1";
+}
+$("l-queue").addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return; await call({ type: "native", msg: { cmd: "job", id: b.dataset.id, action: b.dataset.a } }); queue(); });
+$("b-qpause").addEventListener("click", async (e) => { await call({ type: "native", msg: { cmd: "queue_pause", paused: e.target.dataset.p === "1" } }); queue(); });
+$("b-open").addEventListener("click", () => say("Ouvrez l'application Samory depuis le menu Démarrer / le lanceur."));
+
+async function dl(rows, listId) {
+  const sel = selected(listId, rows); if (!sel.length) return say("Sélectionnez au moins un élément.", "err");
+  say("Envoi…"); const r = await call({ type: "send", urls: sel.map((x) => x.url), referer: tab.url });
+  const n = (r.results ? r.results.filter((x) => !x.error).length : 1);
+  r.ok ? say(`✓ ${n} élément(s) envoyé(s) à Samory`, "ok") : say("✗ " + (r.error || "Échec — l'application est-elle installée ?"), "err");
+}
+$("dl-det").addEventListener("click", () => dl(detRows, "l-det")); $("dl-links").addEventListener("click", () => dl(linkRows, "l-links"));
+$("all-det").addEventListener("change", (e) => $("l-det").querySelectorAll("input").forEach((c) => (c.checked = e.target.checked)));
+$("all-links").addEventListener("change", (e) => $("l-links").querySelectorAll("input").forEach((c) => (c.checked = e.target.checked)));
+$("flt").addEventListener("input", () => load("links"));
+
+async function settings() {
+  cfg = (await call({ type: "cfg" })).cfg; cfg._perm = await api.permissions.contains({ permissions: ["webRequest"], origins: ["<all_urls>"] });
+  $("s-int").checked = cfg.intercept; $("s-min").value = cfg.minSizeMb; $("s-host").textContent = host; $("s-site").checked = !cfg.disabledSites.includes(host);
+  $("s-cookie").checked = cfg.cookieSites.includes(host); $("b-perm").disabled = cfg._perm; $("b-perm").textContent = cfg._perm ? "Activé" : "Activer";
+  const c = await call({ type: "native", msg: { cmd: "config" } });
+  if (c.ok) { $("s-eco").checked = c.config.economy_mode; $("s-prof").innerHTML = Object.keys(c.config.profiles).map((p) => `<option ${p === c.config.network_profile ? "selected" : ""}>${esc(p)}</option>`).join(""); }
+}
+const setCfg = async (patch) => { await call({ type: "cfg", set: patch }); };
+$("s-int").addEventListener("change", (e) => setCfg({ intercept: e.target.checked }));
+$("s-min").addEventListener("change", (e) => setCfg({ minSizeMb: Math.max(0, +e.target.value || 0) }));
+$("s-site").addEventListener("change", async (e) => { const s = new Set(cfg.disabledSites); e.target.checked ? s.delete(host) : s.add(host); cfg.disabledSites = [...s]; await setCfg({ disabledSites: cfg.disabledSites }); });
+$("s-cookie").addEventListener("change", async (e) => {
+  if (e.target.checked && !(await api.permissions.request({ permissions: ["cookies"], origins: [`*://${host}/*`] }))) { e.target.checked = false; return; }
+  const s = new Set(cfg.cookieSites); e.target.checked ? s.add(host) : s.delete(host); cfg.cookieSites = [...s]; await setCfg({ cookieSites: cfg.cookieSites });
+});
+$("s-eco").addEventListener("change", (e) => call({ type: "native", msg: { cmd: "set_config", values: { economy_mode: e.target.checked } } }));
+$("s-prof").addEventListener("change", (e) => call({ type: "native", msg: { cmd: "set_config", values: { network_profile: e.target.value } } }));
+$("b-perm").addEventListener("click", async () => { if (await api.permissions.request({ permissions: ["webRequest"], origins: ["<all_urls>"] })) { await call({ type: "arm" }); say("Détection activée (rechargez la page).", "ok"); settings(); } });
+
+(async () => {
+  [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  try { host = new URL(tab.url).hostname; } catch { host = ""; }
+  cfg = (await call({ type: "cfg" })).cfg; cfg._perm = await api.permissions.contains({ permissions: ["webRequest"], origins: ["<all_urls>"] });
+  const p = await call({ type: "native", msg: { cmd: "ping" } });
+  $("conn").textContent = p.ok ? "LOCAL · v" + p.version : "HORS LIGNE"; $("conn").className = "chip " + (p.ok ? "ok" : "bad");
+  if (!p.ok) say(p.error || "Application Samory introuvable", "err");
+  load("det");
+})();

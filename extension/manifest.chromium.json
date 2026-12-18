@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Samory",
+  "version": "4.0.0",
+  "description": "Envoie vos téléchargements, flux et médias à l'application locale Samory (aria2 · yt-dlp · FFmpeg).",
+  "minimum_chrome_version": "110",
+  "icons": { "128": "icon128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "Samory", "default_icon": { "128": "icon128.png" } },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["nativeMessaging", "downloads", "contextMenus", "storage", "activeTab", "scripting"],
+  "optional_permissions": ["webRequest", "cookies"],
+  "optional_host_permissions": ["<all_urls>"]
+}
