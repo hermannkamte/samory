@@ -41,6 +41,6 @@ def main():
             import ctypes; ctypes.windll.user32.MessageBoxW(0, msg, "SAMORY", 0x10)
         else: print(msg, file=sys.stderr)
         return 1
-    url = f"http://127.0.0.1:{c.base.rsplit(':', 1)[1]}/ui/#{c.token}"
+    url = f"http://127.0.0.1:{c.base.rsplit(':', 1)[1]}/ui/#t={c.post('/api/ticket')['ticket']}"
     if not app_window(url): webbrowser.open(url)
     return 0

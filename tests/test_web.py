@@ -27,6 +27,27 @@ def test_ui_static_and_security(svc):
     b = c.get("/api/i18n"); assert b["nav_dl"] and b["add"]                                                      # français complet, jamais de clé nue
 
 
+def test_loopback_only_and_ticket_auth(svc):
+    import socket, time as _t
+    s, port, c = svc
+    assert s.httpd.server_address[0] == "127.0.0.1"                                        # jamais 0.0.0.0
+    lan = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET) if not a[4][0].startswith("127.")]
+    for ip in lan[:2]:
+        with pytest.raises(OSError): socket.create_connection((ip, port), timeout=2)       # injoignable depuis une autre interface
+    assert len(s.token) >= 40
+    t1 = c.post("/api/ticket")["ticket"]
+    def ex(t):
+        r = urllib.request.Request(f"http://127.0.0.1:{port}/api/exchange", json.dumps({"ticket": t}).encode(), {"Content-Type": "application/json"}, method="POST")
+        try: return json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=5).read())
+        except urllib.error.HTTPError as e: return e.code
+    assert ex(t1) == {"token": s.token}; assert ex(t1) == 401                              # usage unique
+    assert ex("devine") == 401
+    s.tickets["vieux"] = _t.time() - 1; assert ex("vieux") == 401                           # expiré
+    assert raw(port, "/api/ticket", method="POST", body=b"{}") == 401                       # sans jeton, pas de billet
+    assert raw(port, "/api/exchange", {"Host": "evil.example", "Content-Type": "application/json"}, method="POST", body=b'{"ticket":"x"}') == 401
+    d = c.get("/api/diagnostic"); assert "SAMORY" in d["text"] and s.token not in d["text"]
+
+
 def test_add_quality_format_category_and_delete(svc, origin, tmp_path):
     s, port, c = svc
     big = os.urandom(300_000)

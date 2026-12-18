@@ -36,7 +36,12 @@ const t = (k, d) => T[k] || d || k;
 
 /* ---------- API ---------- */
 let TOKEN = sessionStorage.getItem("samory_t") || "";
-if (location.hash.length > 8) { TOKEN = location.hash.slice(1); sessionStorage.setItem("samory_t", TOKEN); history.replaceState(null, "", location.pathname); }
+async function exchange() {            // le lanceur donne un billet à usage unique (30 s) ; le jeton réel ne transite jamais par la ligne de commande
+  if (!location.hash.startsWith("#t=")) return;
+  const tk = location.hash.slice(3); history.replaceState(null, "", location.pathname);
+  const r = await fetch("/api/exchange", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket: tk }) });
+  if (r.ok) { TOKEN = (await r.json()).token; sessionStorage.setItem("samory_t", TOKEN); }
+}
 async function api(path, body, method) {
   const r = await fetch(path, { method: method || (body === undefined ? "GET" : "POST"), headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -421,8 +426,33 @@ async function poll() {
   if (view === "dl") { drawStrip(); drawChips(); drawList(); if (!popEl || true) { const j = [...sel].length === 1 ? job([...sel][0]) : null; if (j) { const keep = L.detail.querySelector(".dbody"), top = keep ? keep.scrollTop : 0; drawDetail(); const nb = L.detail.querySelector(".dbody"); if (nb) nb.scrollTop = top; } } updateTb(); }
 }
 (async function init() {
+  await exchange().catch(() => {});
   try { CFG = await api("/api/config"); UI = CFG.ui || {}; LANG = CFG.language || "fr"; T = await api("/api/i18n"); const pg = await api("/api/ping"); window._ver = pg.version; } catch (e) { $("#banner").textContent = "Session absente ou service arrêté : ouvrez SAMORY depuis son icône."; $("#banner").classList.add("show"); }
   document.documentElement.lang = LANG; applyTheme(); applyLayout(); dragger($("#gripv"), "x", d => { UI.sbw = Math.max(200, Math.min(380, (UI.sbw || 252) + d)); applyLayout(); }, saveUI);
   await poll(); if (S) S.version = window._ver; view = CFG.first_run_done ? "dl" : "ext"; drawSide(); drawView(); drawStatus();
   setInterval(poll, 1000);
 })();
+
+function diagCard() {
+  const url = h("input", { class: "inp", placeholder: "Lien problématique (facultatif)" }), out = h("textarea", { class: "inp mono", rows: 8, readonly: true, style: "width:100%;display:none" });
+  const go = h("button", { class: "btn", onclick: async () => { go.disabled = true; out.style.display = ""; out.value = "Analyse…"; try { out.value = (await api("/api/diagnostic" + (url.value.trim() ? "?url=" + encodeURIComponent(url.value.trim()) : ""))).text; } catch (e) { out.value = e.message; } go.disabled = false; } }, "Générer");
+  const cp = h("button", { class: "btn", onclick: () => { out.select(); navigator.clipboard?.writeText(out.value); toast("Copié"); } }, "Copier");
+  return card("Diagnostic", h("div", { class: "hint", text: "Versions, derniers téléchargements et journal (secrets masqués). Rien n'est envoyé : vous le copiez vous-même." }), fld("lien", url), h("div", { class: "row" }, go, cp), out);
+}
+function updCard() {
+  const msg = h("div", { class: "hint", text: "Version installée : " + S.version }), act = h("div", { class: "row" });
+  let timer = null;
+  const poll2 = async () => { const st = await api("/api/update/status"); msg.textContent = st.error ? "Erreur : " + st.error : st.message || msg.textContent; if (st.running) timer = setTimeout(poll2, 800); else if (st.done?.length || st.staged) { act.replaceChildren(h("button", { class: "btn primary", onclick: () => post("/api/restart", { apply_app: !!st.staged }) }, "Redémarrer pour appliquer")); } };
+  const chk = h("button", { class: "btn", onclick: async () => {
+    msg.textContent = "Recherche…"; act.replaceChildren(chk);
+    try {
+      const r = await api("/api/update/check"), mb = n => (n / 1048576).toFixed(1) + " Mo";
+      if (!r.newer && !r.engines.length) { msg.textContent = "À jour (" + r.current + ")."; return; }
+      msg.textContent = (r.newer ? "Nouvelle version " + r.latest + (r.prerelease ? " (candidate)" : "") + ". " : "") + (r.engines.length ? "Moteurs à mettre à jour : " + r.engines.map(e => e.name).join(", ") + " (" + mb(r.download_bytes) + ")." : "Moteurs à jour.");
+      if (r.engines.length) act.append(h("button", { class: "btn primary", onclick: async () => { await post("/api/update/apply", { what: "engines" }); poll2(); } }, "Mettre à jour les moteurs"));
+      if (r.newer && r.app) act.append(h("button", { class: "btn", onclick: async () => { await post("/api/update/apply", { what: "app" }); poll2(); } }, "Télécharger l'application"));
+    } catch (e) { msg.textContent = e.message; }
+  } }, "Rechercher des mises à jour");
+  act.append(chk);
+  return card("Mises à jour", msg, act, h("div", { class: "hint", text: "Seuls les composants modifiés sont téléchargés ; chaque fichier est vérifié par SHA-256 avant installation. Vérification manuelle uniquement." }));
+}

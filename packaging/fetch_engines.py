@@ -28,7 +28,7 @@ def main(dest):
     import re; want = re.search(r"[0-9a-fA-F]{64}", txt).group(0).lower()        # format PowerShell « Hash : … »
     assert sha(z) == want, "deno : SHA-256 inattendu"
     (d / "deno.exe").write_bytes(zipfile.ZipFile(io.BytesIO(z)).read("deno.exe")); info["deno"] = want   # runtime JS requis par yt-dlp (YouTube…)
-    (d / "engines.json").write_text(json.dumps(info, indent=2)); print(json.dumps(info, indent=2))
+    (d / "engines-sources.json").write_text(json.dumps(info, indent=2)); print(json.dumps(info, indent=2))
 
 
 if __name__ == "__main__": main(sys.argv[1])

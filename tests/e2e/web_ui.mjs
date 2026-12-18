@@ -1,15 +1,17 @@
 // Pilote Chromium réel sur l'interface SAMORY (service réel). Entrée : variables SAMORY_PORT / SAMORY_TOKEN / SAMORY_VIDEO_URL. Sortie : JSON {checks, errors}.
 import { chromium } from "/opt/node22/lib/node_modules/playwright/index.mjs";
 const { SAMORY_PORT: port, SAMORY_TOKEN: token, SAMORY_VIDEO_URL: vurl, SAMORY_SHOTS: shots } = process.env;
+const tick = async () => (await (await fetch(`http://127.0.0.1:${port}/api/ticket`, { method: "POST", headers: { Authorization: "Bearer " + token }, body: "{}" })).json()).ticket;
 const checks = {}, errors = []; const ok = (k, v) => { checks[k] = !!v; };
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1600, height: 900 }, colorScheme: "light" });
-const p = await ctx.newPage(); p.on("pageerror", e => errors.push(e.message));
+const p = await ctx.newPage(); const ext = []; await ctx.route(u => !/^https?:\/\/(127\.0\.0\.1|localhost)[:\/]/.test(u.toString()) && !u.toString().startsWith("data:") && !u.toString().startsWith("about:"), r => { ext.push(r.request().url()); r.abort(); }); p.on("pageerror", e => errors.push(e.message));
 const api = (path, body) => p.evaluate(async ([path, body, token]) => (await fetch(path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json(), [path, body, token]);
 await fetch(`http://127.0.0.1:${port}/api/config`, { method: "POST", headers: { Authorization: "Bearer " + token }, body: JSON.stringify({ first_run_done: false }) });
-await p.goto(`http://127.0.0.1:${port}/ui/#${token}`); await p.waitForSelector(".page"); ok("premier lancement : assistant Extension", (await p.textContent(".page")).includes("Hôte natif"));
+await p.goto(`http://127.0.0.1:${port}/ui/#t=${await tick()}`); await p.waitForSelector(".page"); ok("premier lancement : assistant Extension", (await p.textContent(".page")).includes("Hôte natif"));
 await p.click("button:has-text('Terminé')"); ok("assistant terminé mémorisé", (await api("/api/config")).first_run_done === true);
-await p.goto("about:blank"); await p.goto(`http://127.0.0.1:${port}/ui/#${token}`); await p.waitForSelector("tbody tr");
-ok("token retiré de l'URL", !(await p.url()).includes(token));
+await p.goto("about:blank"); await p.goto(`http://127.0.0.1:${port}/ui/#t=${await tick()}`); await p.waitForSelector("tbody tr");
+ok("token retiré de l'URL", !(await p.url()).includes(token) && !(await p.url()).includes("#t="));
+ok("jeton obtenu par échange de billet", await p.evaluate(() => !!sessionStorage.getItem("samory_t")));
 ok("lignes réelles", (await p.$$("tbody tr")).length >= 3);
 ok("thème clair appliqué (Auto suit le système)", (await p.getAttribute("html", "data-theme")) === "light");
 // filtres
@@ -48,4 +50,5 @@ await p.click(".nav:not(.cats) button:has-text('Téléchargements')");
 for (const [w, h] of [[1024, 640], [1366, 768], [1920, 1080], [2560, 1440], [800, 600]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400);
   ok(`${w}×${h} : pas de débordement horizontal`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); ok(`${w}×${h} : liste visible`, (await (await p.$(".listwrap")).boundingBox()).height > 60);
   if (shots) await p.screenshot({ path: `${shots}/r${w}x${h}.png` }); }
+ok("aucune requête hors de la machine (interface utilisable sans Internet)", ext.length === 0); if (ext.length) errors.push(ext.join(","));
 console.log(JSON.stringify({ checks, errors })); await b.close();

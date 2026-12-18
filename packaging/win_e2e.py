@@ -115,7 +115,13 @@ wait(lambda: any(x["status"] == "done" for x in c.state()["jobs"]), 60)
 ps = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*--app=http://127.0.0.1*' } | Measure-Object | % Count"], capture_output=True, text=True)
 check("fenêtre d'application Edge ouverte par Samory.exe", ps.stdout.strip() not in ("", "0"), ps.stdout + ps.stderr)
 subprocess.run(["taskkill", "/F", "/T", "/IM", "msedge.exe"], capture_output=True); time.sleep(1)
-info = json.loads((HOME / "service.json").read_text()); url = f"http://127.0.0.1:{info['port']}/ui/#{info['token']}"
+fp = subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='x'; 'OK-' + $d.GetType().Name"], capture_output=True, text=True, timeout=60)
+check("sélecteur de dossier Windows : construit (non affiché)", "OK-FolderBrowserDialog" in fp.stdout, fp.stdout + fp.stderr)
+chk = c.get("/api/update/status"); check("mise à jour : service répond (état au repos)", chk.get("running") is False)
+import urllib.request as _u
+ico = _u.urlopen(f"http://127.0.0.1:{json.loads((HOME / 'service.json').read_text())['port']}/ui/favicon.ico", timeout=10).read()
+check("icône SAMORY servie à la fenêtre (favicon.ico)", ico[:4] == b"\x00\x00\x01\x00" and len(ico) > 1000)
+info = json.loads((HOME / "service.json").read_text()); url = f"http://127.0.0.1:{info['port']}/ui/#t={c.post('/api/ticket')['ticket']}"
 edge = next(p for p in (os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\Edge\Application\msedge.exe", os.environ.get("ProgramFiles", "") + r"\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
 shots = ROOT / "win-shots"; shots.mkdir(exist_ok=True)
 prof = ROOT / "edge-prof"; common = [edge, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", "--virtual-time-budget=9000", "--window-size=1500,900"]

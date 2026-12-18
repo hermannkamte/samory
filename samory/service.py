@@ -2,7 +2,7 @@
 Une seule instance par utilisateur ; l'interface, l'hôte natif des navigateurs et la CLI en sont des clients."""
 import json, mimetypes, os, pathlib, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from . import __version__, config, i18n, install, paths, security, store
+from . import __version__, config, i18n, install, paths, security, store, update
 from .manager import Manager
 
 INFO = "service.json"
@@ -15,6 +15,8 @@ class Service:
         self.m = manager
         self.token = secrets.token_urlsafe(32)
         self.httpd = None
+        self.upd = update.Job(); self.plan = None
+        self.tickets: dict[str, float] = {}      # billets de lancement : usage unique, 30 s
 
     def start(self) -> int:
         svc = self
@@ -59,6 +61,13 @@ class Service:
             def do_POST(self): self._route("POST")
 
             def _route(self, method):
+                if method == "POST" and self.path == "/api/exchange":          # billet à usage unique → jeton (la ligne de commande/l'historique du navigateur ne contiennent jamais le jeton)
+                    host = (self.headers.get("Host") or "").split(":")[0]; origin = self.headers.get("Origin")
+                    if host not in ("127.0.0.1", "localhost") or (origin and origin != f"http://{self.headers.get('Host')}"): return self._send(401, {"error": "unauthorized"})
+                    try: tk = str(self._body().get("ticket", ""))
+                    except Exception: tk = ""
+                    exp = svc.tickets.pop(tk, 0) if tk else 0
+                    return self._send(200, {"token": svc.token}) if exp > time.time() else self._send(401, {"error": "billet invalide ou expiré"})
                 if not self._auth(): return
                 u = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(u.query))
                 try:
@@ -96,6 +105,20 @@ class Service:
                     new[k] = v
             if new.get("output_dir"): new["output_dir"] = security.check_dest(new["output_dir"])
             config.save(new); m.reload_config(new); return config.public(new)
+        if path == "/api/ticket" and method == "POST":
+            now = time.time(); self.tickets = {k: v for k, v in self.tickets.items() if v > now}
+            tk = secrets.token_urlsafe(24); self.tickets[tk] = now + 30; return {"ticket": tk}
+        if path == "/api/update/check":
+            self.plan = update.check(); return {k: v for k, v in self.plan.items() if not k.startswith("_")}
+        if path == "/api/update/status": return self.upd.state
+        if path == "/api/update/apply" and method == "POST":
+            if not self.plan: raise security.Rejected("vérifiez d'abord les mises à jour")
+            self.upd.run("engines" if b.get("what") == "engines" else "app", self.plan); return {"started": True}
+        if path == "/api/restart" and method == "POST":
+            staged = self.upd.state.get("staged") if b.get("apply_app") else None
+            update.restart_and_apply(staged)
+            threading.Thread(target=lambda: (time.sleep(.3), m.shutdown(), os._exit(0)), daemon=True).start(); return {"ok": True}
+        if path == "/api/diagnostic": return {"text": diagnostic(m, q.get("url", ""))}
         if path == "/api/i18n": return i18n.bundle(m.cfg.get("language", "fr"))
         if path == "/api/formats":
             security.check_url(q.get("url", "")); return m.engines["ytdlp"].formats(q["url"])
@@ -137,6 +160,31 @@ class Service:
         if path == "/api/shutdown" and method == "POST":
             threading.Thread(target=lambda: (time.sleep(.2), m.shutdown(), os._exit(0)), daemon=True).start(); return {"ok": True}
         raise KeyError(path)
+
+
+def diagnostic(m, url="") -> str:
+    """Rapport de diagnostic local, sans secret (jetons/mots de passe masqués) : versions, locale, derniers téléchargements, fin de samory.log et, si une URL est fournie, analyse yt-dlp en mode verbeux (métadonnées seulement)."""
+    import locale, platform
+    e = m.engines; L = [f"SAMORY {__version__} · {platform.platform()} · Python {platform.python_version()} · locale {locale.getpreferredencoding(False)}",
+                        f"aria2 {e['aria2'].version or '—'} · yt-dlp {e['ytdlp'].version or '—'} · FFmpeg {m.state()['ffmpeg_version'] or '—'} · deno {'oui' if m.state()['deno'] else 'non'}", ""]
+    for j in sorted(m.jobs.values(), key=lambda j: -j["created"])[:6]:
+        L.append(f"- {j['engine']} {j['mode']} {j['status']} phase={j.get('phase')} err={j.get('error')!r} {j['url'][:120]}")
+        L += [f"    {time.strftime('%H:%M:%S', time.localtime(ts))} {txt}" for ts, txt in (j.get("log") or [])[-6:]]
+    try: L += ["", "— samory.log (fin) —"] + paths.file("samory.log").read_text(encoding="utf-8", errors="replace").splitlines()[-25:]
+    except OSError: pass
+    if url:
+        security.check_url(url); y = e["ytdlp"]
+        if y.cmd:
+            from .engines.ytdlp import _env
+            from .engines.base import which
+            args = list(y.cmd) + ["--ignore-config", "--encoding", "utf-8", "-v", "-F", "--no-playlist", "--socket-timeout", "20"]
+            js = which("deno", m.cfg.get("deno_path", ""))
+            if js: args += ["--js-runtimes", f"deno:{js}"]
+            try:
+                r = subprocess.run(args + ["--", url], capture_output=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
+                L += ["", f"— yt-dlp -v -F (code {r.returncode}) —"] + (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()[-60:]
+            except Exception as ex: L += ["", f"— yt-dlp : {ex} —"]
+    return security.redact("\n".join(L))
 
 
 def open_path(p: str, reveal=False):
