@@ -2,7 +2,7 @@ name: release
 on:
   push:
     tags: ["v*"]
-    branches: [claude/samory-hk-modernization]
+    branches: [main, claude/samory-hk-modernization]
   workflow_dispatch:
 permissions:
   contents: write
@@ -65,8 +65,11 @@ jobs:
             release/*
             setup.log
             packaging/engines/engines.json
-      - name: GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: GitHub Release (si absente)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: gh release create "${GITHUB_REF_NAME}" release/* --title "SAMORY ${GITHUB_REF_NAME}" --notes-file docs/RELEASE_NOTES.md
+        run: |
+          V="v$(python -c 'import samory;print(samory.__version__)')"
+          if gh release view "$V" >/dev/null 2>&1; then echo "release $V existe déjà"; else
+            gh release create "$V" release/* --target "$GITHUB_SHA" --title "SAMORY $V" --notes-file docs/RELEASE_NOTES.md; fi
         env: { GH_TOKEN: "${{ github.token }}" }
