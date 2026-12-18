@@ -1,0 +1,11 @@
+{
+  "schema": "hka-net-registry/1",
+  "system": {
+    "id": "samory",
+    "name": "SAMORY Download Controller",
+    "agents": [],
+    "missions": [],
+    "control": { "type": "none" },
+    "permissions": { "manage_missions": false, "manage_budgets": false, "read_global": false }
+  }
+}
