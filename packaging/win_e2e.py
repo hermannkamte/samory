@@ -107,6 +107,7 @@ kill_all()
 (UP / "Downloads" / "Samory").mkdir(parents=True, exist_ok=True)
 g = subprocess.run([str(APP / "Samory.exe")], timeout=60); c = wait(client, 40)
 check("Samory.exe (icône) : service actif", c)
+c.post("/api/config", {"first_run_done": True})
 j2 = c.post("/api/add", {"url": o.url("/dl/small.bin"), "force": True})
 wait(lambda: any(x["status"] == "done" for x in c.state()["jobs"]), 60)
 ps = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*--app=http://127.0.0.1*' } | Measure-Object | % Count"], capture_output=True, text=True)
@@ -117,7 +118,7 @@ edge = next(p for p in (os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\E
 shots = ROOT / "win-shots"; shots.mkdir(exist_ok=True)
 prof = ROOT / "edge-prof"; common = [edge, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", "--virtual-time-budget=9000", "--window-size=1500,900"]
 dom = subprocess.run(common + ["--dump-dom", url], capture_output=True, timeout=90, text=True, encoding="utf-8").stdout
-check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[:300])
+check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[-1500:])
 check("interface réelle : aucun contenu fictif", "Conférence_HK" not in dom and "ubuntu-26.04" not in dom)
 subprocess.run(common + [f"--screenshot={shots / 'samory-ui-win-light.png'}", url], capture_output=True, timeout=90)
 check("capture Windows de l'interface enregistrée", (shots / "samory-ui-win-light.png").exists() and (shots / "samory-ui-win-light.png").stat().st_size > 20000)
