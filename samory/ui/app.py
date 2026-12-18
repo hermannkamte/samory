@@ -477,7 +477,11 @@ class JobRow(tk.Frame):
         col = {"done": C["ok"], "error": C["bad"], "paused": C["warn"]}.get(st, C["accent"])
         self.bar.delete("all"); w = max(self.bar.winfo_width(), 10); self.bar.create_rectangle(0, 0, w * min(p, 1), 5, fill=col, outline="")
         stt = t(ST_KEY.get(st, st)); size = f"{th.human(j['done'])} / {th.human(j['total'])}" if j["total"] else th.human(j["done"])
+        PH = {"analyse": "Analyse du lien", "connexion": "Connexion", "telechargement": "Téléchargement", "fusion": "Fusion", "conversion": "Conversion", "erreur": "Erreur"}
+        ph = PH.get(j.get("phase") or "", "") if st in ("active", "starting") else ""
         parts = [f"{stt}  {p * 100:.0f}%" if j["total"] else stt, size]
+        if ph and (ph != "Téléchargement" or not j["total"]): parts.insert(1, ph)
+        if st in ("active", "starting") and not j["speed"] and j.get("detail"): parts.append(j["detail"][:90])
         if st in ("active", "starting"): parts += [f"↓ {th.human(j['speed'])}/s", f"{j['conns']} {t('conns')}", f"{t('eta')} {th.dur(j['eta'])}"]
         if j.get("reason") and st in ("queued", "paused", "starting"): parts.append(j["reason"])
         if j.get("error"): parts.append(j["error"])

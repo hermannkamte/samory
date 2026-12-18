@@ -23,6 +23,10 @@ def main(dest):
     for n in zf.namelist():
         if n.endswith(("/bin/ffmpeg.exe", "/bin/ffprobe.exe")): (d / pathlib.Path(n).name).write_bytes(zf.read(n))
     info["ffmpeg"] = want
+    base = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+    z = get(base); want = get(base + ".sha256sum").decode().split()[0].lower()
+    assert sha(z) == want, "deno : SHA-256 inattendu"
+    (d / "deno.exe").write_bytes(zipfile.ZipFile(io.BytesIO(z)).read("deno.exe")); info["deno"] = want   # runtime JS requis par yt-dlp (YouTube…)
     (d / "engines.json").write_text(json.dumps(info, indent=2)); print(json.dumps(info, indent=2))
 
 
