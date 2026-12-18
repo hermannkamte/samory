@@ -26,6 +26,13 @@ jobs:
           New-Item -ItemType Directory -Force dist/Samory/assets | Out-Null
           Copy-Item assets/* dist/Samory/assets/
           Copy-Item assets/icon128.png, assets/samory.ico dist/Samory/assets/ -Force
+      - name: Smoke exe (console)
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          ./dist/Samory/samory-host.exe version
+          ./dist/Samory/samory-host.exe install-host
+          ./dist/Samory/samory-host.exe uninstall-host
       - name: Installateur
         shell: pwsh
         run: |
