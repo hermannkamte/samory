@@ -31,3 +31,21 @@ def popen(cmd: list, **kw):
     """Jamais de shell : liste d'arguments uniquement."""
     assert isinstance(cmd, list) and not kw.get("shell")
     return subprocess.Popen(cmd, creationflags=NO_WINDOW, **kw)
+
+
+_ver_cache: dict = {}
+
+def version_of(cmd: list, arg="--version") -> str:
+    """Première ligne de `<exe> --version`, mise en cache (affichage fiable même avant le premier téléchargement)."""
+    key = tuple(cmd)
+    if key not in _ver_cache:
+        try:
+            r = subprocess.run(list(cmd) + [arg], capture_output=True, timeout=15, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            out = (r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
+            line = out[0] if out else ""
+            import re
+            m = re.search(r"(\d+(?:\.\d+){1,3}|\d{4}\.\d+\.\d+)", line)
+            _ver_cache[key] = m.group(1) if m else line[:30]
+        except Exception:
+            _ver_cache[key] = ""
+    return _ver_cache[key]

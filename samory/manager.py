@@ -3,7 +3,7 @@ import os, threading, time, uuid, urllib.parse, pathlib
 from . import config, paths, security, sources, store
 from .engines.aria2 import Aria2Engine
 from .engines.ytdlp import YtdlpEngine
-from .engines.base import EngineError
+from .engines.base import EngineError, which, version_of
 from .netgov import Governor
 from .usage import Usage
 
@@ -19,6 +19,10 @@ def url_key(url: str, mode: str = "") -> str:
         q = urllib.parse.parse_qs(u.query).get("xt", [url])[0].lower()
         return "magnet:" + q
     return f"{u.scheme.lower()}://{(u.hostname or '').lower()}{':%d' % u.port if u.port else ''}{u.path.rstrip('/') or '/'}?{u.query}|{mode}"
+
+
+def ffmpeg_version(p):
+    return version_of([p], "-version") if p else ""
 
 
 class Manager:
@@ -226,6 +230,7 @@ class Manager:
                         if os.path.isfile(f) and os.path.getsize(f) == p["size"] and not os.path.exists(f + ".aria2"):
                             with self.lock: self._finish(j, {"path": f, "total": p["size"], "done": p["size"], "name": name}, already=True)
                             return
+            with self.lock: j["phase"] = "analyse"; j["detail"] = "Préparation…"
             eng = self.engines[job["engine"]]
             if not eng.available():
                 raise EngineError(f"moteur {job['engine']} indisponible")
@@ -245,6 +250,7 @@ class Manager:
             eng.forget(self.handles[jid]); self.handles[jid] = st["followed"]; self.base[jid] = 0
             st = eng.status(self.handles[jid])
         j["speed"], j["conns"], j["eta"] = st["speed"], st["conns"], st["eta"]
+        j["phase"] = st.get("phase") or ("telechargement" if st["speed"] or st["done"] else "connexion"); j["detail"] = st.get("detail", "")
         if st["total"]: j["total"] = st["total"]
         if st["name"]: j["title"] = st["name"]
         delta = max(0, st["done"] - self.base.get(jid, 0))
@@ -257,7 +263,7 @@ class Manager:
         self.dirty = True
         if st["state"] == "done": self._finish(j, st)
         elif st["state"] == "error":
-            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0
+            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"
             eng.forget(self.handles.pop(jid, "")); self._drop_secrets(jid)
         elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
 
@@ -298,7 +304,7 @@ class Manager:
                     "counts": {k: sum(1 for v in jobs if v["status"] in grp) for k, grp in
                                {"active": ACTIVE, "queued": ("queued", "scheduled"), "paused": ("paused",), "done": ("done",), "failed": ("error", "cancelled")}.items()},
                     "engines": {n: {"available": e.available(), "version": getattr(e, "version", "")} for n, e in self.engines.items()},
-                    "ffmpeg": bool(self.engines["ytdlp"].ffmpeg), "governor": self.gov.view(), "plugins": self.plugins,
+                    "ffmpeg": bool(self.engines["ytdlp"].ffmpeg), "ffmpeg_version": ffmpeg_version(self.engines["ytdlp"].ffmpeg), "deno": bool(which("deno", self.cfg.get("deno_path", ""))), "governor": self.gov.view(), "plugins": self.plugins,
                     "adapters": sources.REGISTRY.names()}
 
     def history(self): return store.read(self.hpath, [])

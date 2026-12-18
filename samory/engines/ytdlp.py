@@ -2,7 +2,7 @@
 Aucun --exec, aucun fichier de configuration utilisateur (--ignore-config), URL passée après « -- »."""
 import os, subprocess, sys, threading, time, shutil, json
 from .. import security
-from .base import EngineError, Status, which, popen
+from .base import EngineError, Status, which, popen, version_of
 
 PREFIX = "SAMORY"
 
@@ -23,9 +23,35 @@ def to_float(x):
     except (TypeError, ValueError): return 0.0
 
 
+# Phases lisibles par l'utilisateur, déduites de la sortie de yt-dlp
+PHASES = (("[Merger]", "fusion"), ("[ExtractAudio]", "conversion"), ("[VideoConvertor]", "conversion"), ("[FixupM3u8]", "fusion"), ("[ffmpeg]", "fusion"),
+          ("[download] Destination", "telechargement"), ("[hlsnative]", "connexion"), ("[info]", "connexion"), ("Downloading webpage", "analyse"),
+          ("Extracting URL", "analyse"), ("Downloading", "analyse"))
+STALL_SECONDS = 120        # aucune sortie de yt-dlp pendant ce délai => erreur explicite (jamais de blocage silencieux)
+
+
+def _env():
+    e = dict(os.environ)
+    e.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")       # Unicode de bout en bout, même avec un code page Windows (cp1252)
+    return e
+
+
+def hint(msg: str, cmd=None, deno=None) -> str:
+    """Traduit les erreurs fréquentes en cause exploitable."""
+    m = msg.lower()
+    if "sign in to confirm" in m or "not a bot" in m: return msg + " — la plateforme demande une connexion ; activez les cookies du navigateur (extension) ou connectez-vous."
+    if "requested format is not available" in m or "no video formats" in m:
+        return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
+    if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."
+    if "drm" in m: return msg + " — contenu protégé par DRM : non pris en charge."
+    if "ffmpeg" in m and ("not found" in m or "not installed" in m): return msg + " — FFmpeg introuvable."
+    return msg
+
+
 class _Run:
     def __init__(self, proc):
-        self.proc, self.st = proc, Status("active")
+        self.proc, self.st = proc, Status("active", phase="analyse", detail="Analyse du lien…")
+        self.last_out = time.time()
         self.title = ""; self.log = []; self.path = ""; self.stopped = False
         self.cum = 0; self.last = 0; self.prev_total = 0; self.last_total = 0
         self.t0 = time.time()
@@ -45,18 +71,25 @@ class YtdlpEngine:
     def available(self) -> bool:
         return bool(self.cmd)
 
+    @property
+    def version(self) -> str:
+        return version_of(self.cmd) if self.cmd else ""
+
     def build(self, job: dict, eff: dict) -> list:
         mode = job.get("mode", "video")
         out = job["dest"]
         pl = mode.startswith("playlist")
         audio = mode in ("audio", "playlist_audio")
-        c = list(self.cmd) + ["--ignore-config", "--newline", "--continue", "--no-mtime", "--windows-filenames",
+        c = list(self.cmd) + ["--ignore-config", "--encoding", "utf-8", "--socket-timeout", "20", "--newline", "--continue", "--no-mtime", "--windows-filenames",
                               "--progress-template", f"download:{PREFIX}P %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s",
                               "--print", f"before_dl:{PREFIX}T %(title)s", "--print", f"after_move:{PREFIX}F %(filepath)s", "--no-simulate",
                               "--retries", "5", "--fragment-retries", "10",
                               "--yes-playlist" if pl else "--no-playlist"]
         if self.ffmpeg:
             c += ["--ffmpeg-location", self.ffmpeg]
+        js = which("deno", self.cfg.get("deno_path", ""))      # YouTube & co exigent un runtime JavaScript pour déchiffrer les liens
+        if js:
+            c += ["--js-runtimes", f"deno:{js}"]
         if audio:
             c += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0" if not eff["economy"] else "5"]
         else:
@@ -81,7 +114,7 @@ class YtdlpEngine:
             raise EngineError("yt-dlp introuvable")
         os.makedirs(job["dest"], exist_ok=True)
         proc = popen(self.build(job, eff), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                     encoding="utf-8", errors="replace", bufsize=1, stdin=subprocess.DEVNULL)
+                     encoding="utf-8", errors="replace", bufsize=1, stdin=subprocess.DEVNULL, env=_env())
         with self._lock:
             self._n += 1; h = f"yt{self._n}"
             run = self.runs[h] = _Run(proc)
@@ -90,8 +123,13 @@ class YtdlpEngine:
 
     def _read(self, run: _Run):
         for line in run.proc.stdout:
-            line = line.strip()
+            line = line.strip(); run.last_out = time.time()
+            if line and not line.startswith(PREFIX):
+                for key, ph in PHASES:
+                    if key in line: run.st["phase"] = ph; break
+                run.st["detail"] = security.redact(line)[:160]
             if line.startswith(PREFIX + "P "):
+                run.st["phase"] = "telechargement"
                 p = line.split()[1:]
                 done, tot, est, spd, eta = (p + ["NA"] * 5)[:5]
                 total = to_float(tot) or to_float(est); d = to_float(done)
@@ -102,7 +140,7 @@ class YtdlpEngine:
                 run.st.update(done=int(run.cum), total=int(run.prev_total + (total or d)), speed=int(to_float(spd)),
                               eta=int(to_float(eta)) if to_float(eta) else None, conns=1)
             elif line.startswith(PREFIX + "T "):
-                run.title = line[len(PREFIX) + 2:]; run.st["name"] = run.title
+                run.title = line[len(PREFIX) + 2:]; run.st["name"] = run.title; run.st["phase"] = "connexion"; run.st["detail"] = "Métadonnées reçues : " + run.title[:80]
             elif line.startswith(PREFIX + "F "):
                 run.path = line[len(PREFIX) + 2:]
             elif line:
@@ -115,8 +153,14 @@ class YtdlpEngine:
             return Status("error", error="processus inconnu")
         rc = run.proc.poll()
         st = run.st
+        if rc is None and time.time() - run.last_out > STALL_SECONDS and not run.stopped:     # blocage : on le dit, on ne l'avale pas
+            run.stopped = True; run.proc.kill()
+            st["state"] = "error"; st["error"] = f"yt-dlp ne répond plus depuis {STALL_SECONDS} s (phase : {st.get('phase')}). Dernière ligne : {st.get('detail')}"[:300]
+            return st
         if rc is None:
             st["state"] = "active"
+        elif run.stopped and st.get("error"):
+            st["state"] = "error"
         elif run.stopped:
             st["state"] = "paused"
         elif rc == 0:
@@ -127,7 +171,8 @@ class YtdlpEngine:
             except OSError: pass
         else:
             errs = [l for l in run.log if "ERROR" in l] or run.log
-            st["state"] = "error"; st["error"] = security.redact((errs[-1] if errs else f"code {rc}"))[:200]
+            st["state"] = "error"; st["phase"] = "erreur"
+            st["error"] = security.redact(hint(errs[-1] if errs else f"code {rc}", self.cmd, which("deno", self.cfg.get("deno_path", ""))))[:300]
         return st
 
     def stop(self, h: str):
@@ -151,9 +196,9 @@ class YtdlpEngine:
         if not self.cmd: return None
         try:
             r = subprocess.run(self.cmd + ["--ignore-config", "--no-playlist", "-J", "--skip-download", "--", url],
-                               capture_output=True, text=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                               capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
             if r.returncode != 0: return None
-            j = json.loads(r.stdout)
+            j = json.loads(r.stdout.decode("utf-8", "replace"))
             return {"title": j.get("title"), "size": j.get("filesize") or j.get("filesize_approx"), "duration": j.get("duration"),
                     "extractor": j.get("extractor_key")}
         except Exception:

@@ -1,7 +1,7 @@
 """aria2 piloté par JSON-RPC. Processus enfant géré par SAMORY : port loopback aléatoire, secret aléatoire, arrêt avec SAMORY."""
 import base64, json, os, secrets, socket, subprocess, sys, threading, time, urllib.request
 from .. import paths, security
-from .base import EngineError, Status, which, popen, NO_WINDOW
+from .base import EngineError, Status, which, popen, NO_WINDOW, version_of
 
 
 
@@ -15,11 +15,15 @@ class Aria2Engine:
         self.secret = ""
         self._lock = threading.RLock()
         self.binary = which("aria2c", cfg.get("aria2_path", ""))
-        self.version = ""
+        self._version = ""
 
     # ── cycle de vie ──────────────────────────────────────────────────────
     def available(self) -> bool:
         return bool(self.binary)
+
+    @property
+    def version(self) -> str:
+        return self._version or (version_of([self.binary]) if self.binary else "")
 
     def ensure_started(self):
         with self._lock:
@@ -43,7 +47,7 @@ class Aria2Engine:
             self.proc = popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
             for _ in range(60):
                 try:
-                    self.version = self._rpc("getVersion")["version"]; return
+                    self._version = self._rpc("getVersion")["version"]; return
                 except Exception:
                     if self.proc.poll() is not None:
                         raise EngineError("aria2 s'est arrêté au démarrage (voir aria2.log)")
