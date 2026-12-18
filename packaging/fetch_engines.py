@@ -24,7 +24,8 @@ def main(dest):
         if n.endswith(("/bin/ffmpeg.exe", "/bin/ffprobe.exe")): (d / pathlib.Path(n).name).write_bytes(zf.read(n))
     info["ffmpeg"] = want
     base = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
-    z = get(base); want = get(base + ".sha256sum").decode().split()[0].lower()
+    z = get(base); txt = get(base + ".sha256sum").decode()
+    import re; want = re.search(r"[0-9a-fA-F]{64}", txt).group(0).lower()        # format PowerShell « Hash : … »
     assert sha(z) == want, "deno : SHA-256 inattendu"
     (d / "deno.exe").write_bytes(zipfile.ZipFile(io.BytesIO(z)).read("deno.exe")); info["deno"] = want   # runtime JS requis par yt-dlp (YouTube…)
     (d / "engines.json").write_text(json.dumps(info, indent=2)); print(json.dumps(info, indent=2))
