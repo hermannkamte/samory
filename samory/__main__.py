@@ -4,7 +4,9 @@ def main(argv=None):
     import os
     for n in ("stdout", "stderr"):                       # exe fenêtré (sans console) : sys.stdout/err valent None
         if getattr(sys, n) is None: setattr(sys, n, open(os.devnull, "w"))
-    a = (argv or sys.argv[1:]) or ["gui"]
+    import os as _os
+    default = "host" if _os.path.basename(sys.executable).lower().startswith("samory-host") else "gui"   # samory-host.exe sans argument = hôte natif
+    a = (argv or sys.argv[1:]) or [default]
     cmd = a[0]
     try:                                                 # journal de diagnostic local (jamais envoyé) : exceptions + vidage si blocage > 60 s
         import faulthandler
