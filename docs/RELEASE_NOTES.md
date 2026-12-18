@@ -1,4 +1,4 @@
-# SAMORY v4.0.1-rc.1 (version candidate — non validée)
+# SAMORY v4.0.1-rc.2 (version candidate — non validée)
 
 Installez `SAMORY-Setup-x64.exe` (sans droits administrateur, sans Python, sans terminal) : aria2, yt-dlp et FFmpeg sont inclus. Raccourcis bureau et menu Démarrer créés ; double-clic sur SAMORY puis collez une URL.
 `SAMORY-Portable-x64.zip` : dézippez et lancez `Samory.exe` (données dans `data/`).

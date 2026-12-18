@@ -1,3 +1,3 @@
 """SAMORY — gestionnaire de téléchargement local (aria2 + yt-dlp + FFmpeg)."""
-__version__ = "4.0.1-rc.1"
+__version__ = "4.0.1-rc.2"
 APP_NAME = "Samory"
