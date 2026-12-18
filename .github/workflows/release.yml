@@ -2,7 +2,7 @@ name: release
 on:
   push:
     tags: ["v*"]
-    branches: [main, claude/samory-hk-modernization]
+    branches: [main, claude/samory-fix-ytdlp]
   workflow_dispatch:
 permissions:
   contents: write
