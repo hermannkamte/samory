@@ -82,7 +82,7 @@ class Manager:
         if filename: filename = security.safe_filename(filename)
         if checksum and not str(checksum).lower().startswith(("sha-1=", "sha-256=", "sha-512=", "md5=")):
             raise security.Rejected("checksum attendu au format sha-256=<hex>")
-        d = sources.route(url, headers, probe=mode == "auto", proxy=self.cfg.get("proxy", ""))
+        d = sources.route(url, headers, probe=mode == "auto", proxy=self.cfg.get("proxy", ""), mode=mode)
         url = d["url"]
         eng = engine or d["engine"]
         if eng not in self.engines: raise security.Rejected("moteur inconnu")

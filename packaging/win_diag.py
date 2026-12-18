@@ -1,4 +1,6 @@
 """Diagnostic Windows réel (CI) : versions des moteurs + téléchargements légers via le Manager de SAMORY avec journaux complets."""
+import sys as _s
+_s.stdout.reconfigure(encoding="utf-8", errors="replace")
 import json, os, pathlib, subprocess, sys, tempfile, time
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
 ENG = ROOT / "packaging" / "engines"; home = pathlib.Path(tempfile.mkdtemp()); os.environ["SAMORY_HOME"] = str(home)
