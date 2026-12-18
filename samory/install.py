@@ -6,6 +6,7 @@ HOST_NAME = "com.hka.samory"
 FIREFOX_ID = "samory@hermann-kamte.com"
 # ID Chromium stable dérivé de la clé publique (extension/chromium-public-key.b64) ; `python extension/build.py` l'affiche
 DEV_EXTENSION_ID = "hmioeomkggodbbaolgimiebjdeliccjk"
+STORE_EXTENSION_ID = "bjkcfmjlecjpihnopchgbdphjgfmheek"      # fiche Chrome Web Store existante (v3) : à mettre à jour avec la v4
 ARIA2 = {"url": "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
          "zip_sha256": "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288",
          "exe": "aria2-1.37.0-win-64bit-build1/aria2c.exe",
@@ -69,7 +70,7 @@ def _target_dir(browser: str, base_override=None) -> pathlib.Path:
 
 def register(browsers=None, ext_ids=None, base_override=None) -> dict:
     """Écrit le manifeste de l'hôte pour chaque navigateur (registre HKCU sous Windows, dossiers utilisateur ailleurs). Sans droits admin."""
-    ext_ids = ext_ids or ([DEV_EXTENSION_ID] if DEV_EXTENSION_ID else [])
+    ext_ids = ext_ids or [DEV_EXTENSION_ID, STORE_EXTENSION_ID]
     done = {}
     for b in (browsers or BROWSERS):
         fam = BROWSERS[b][0]
