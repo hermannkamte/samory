@@ -1,6 +1,6 @@
 """Noyau : file d'attente, ordonnancement, moteurs, plafonds, doublons, historique. Aucune dépendance à l'interface."""
 import os, threading, time, uuid, urllib.parse, pathlib
-from . import config, paths, security, sources, store
+from . import __version__, config, paths, security, sources, store
 from .engines.aria2 import Aria2Engine
 from .engines.ytdlp import YtdlpEngine
 from .engines.base import EngineError, which, version_of
@@ -10,7 +10,7 @@ from .usage import Usage
 ACTIVE = ("starting", "active")
 FINAL = ("done", "error", "cancelled")
 PERSIST = ("id", "url", "kind", "engine", "mode", "dest", "status", "priority", "start_at", "title", "total", "done", "error",
-           "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed")
+           "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed", "quality", "fmt", "log")
 
 
 def url_key(url: str, mode: str = "") -> str:
@@ -19,6 +19,23 @@ def url_key(url: str, mode: str = "") -> str:
         q = urllib.parse.parse_qs(u.query).get("xt", [url])[0].lower()
         return "magnet:" + q
     return f"{u.scheme.lower()}://{(u.hostname or '').lower()}{':%d' % u.port if u.port else ''}{u.path.rstrip('/') or '/'}?{u.query}|{mode}"
+
+
+CATS = {"video": ("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "flv", "wmv"), "audio": ("mp3", "m4a", "opus", "flac", "wav", "aac", "ogg", "wma"),
+        "archive": ("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "iso"), "document": ("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "epub", "csv", "odt"),
+        "program": ("exe", "msi", "dmg", "deb", "rpm", "apk", "appimage", "msix")}
+VIDEO_FMT, AUDIO_FMT = ("mp4", "mkv", "webm"), ("mp3", "m4a", "opus", "flac", "wav")
+
+
+def category_of(j: dict) -> str:
+    """Catégorie réelle (mode demandé, sinon extension du fichier)."""
+    if j.get("mode", "").endswith("audio"): return "audio"
+    if j.get("mode", "").endswith("video"): return "video"
+    name = (j.get("path") or j.get("title") or urllib.parse.urlparse(j.get("url", "")).path).lower()
+    ext = name.rsplit(".", 1)[-1] if "." in name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] else ""
+    for c, exts in CATS.items():
+        if ext in exts: return c
+    return "video" if j.get("engine") == "ytdlp" else "other"
 
 
 def ffmpeg_version(p):
@@ -75,19 +92,23 @@ class Manager:
 
     # ── commandes ───────────────────────────────────────────────────────
     def add(self, url, mode="auto", dest_sub=None, priority=0, start_at=None, headers=None, auth=None,
-            filename=None, checksum=None, force=False, local_file=None, engine=None) -> dict:
+            filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None) -> dict:
         url = security.check_url(url)
         headers = security.check_headers(headers)
         dest = security.check_dest(self.cfg["output_dir"], dest_sub)
         if filename: filename = security.safe_filename(filename)
         if checksum and not str(checksum).lower().startswith(("sha-1=", "sha-256=", "sha-512=", "md5=")):
             raise security.Rejected("checksum attendu au format sha-256=<hex>")
+        quality = int(quality) if quality not in (None, "", "best", 0) else None
+        if quality is not None and not 120 <= quality <= 4320: raise security.Rejected("résolution invalide")
+        fmt = (fmt or "").lower() or None
+        if fmt and fmt not in VIDEO_FMT + AUDIO_FMT: raise security.Rejected("format inconnu")
         d = sources.route(url, headers, probe=mode == "auto", proxy=self.cfg.get("proxy", ""), mode=mode)
         url = d["url"]
         eng = engine or d["engine"]
         if eng not in self.engines: raise security.Rejected("moteur inconnu")
         m = mode if mode != "auto" else ("video" if eng == "ytdlp" else "file")
-        key = url_key(url, m)
+        key = url_key(url, f"{m}:{quality or 0}:{fmt or '-'}" if (quality or fmt) else m)
         with self.lock:
             for j in self.jobs.values():
                 if j["key"] == key and j["status"] not in FINAL:
@@ -100,14 +121,18 @@ class Manager:
                  "status": "scheduled" if start_at and start_at > time.time() else "queued", "priority": int(priority),
                  "start_at": start_at, "title": filename or "", "total": 0, "done": 0, "error": "", "created": time.time(), "finished": None,
                  "path": "", "filename": filename, "checksum": checksum, "est_size": (d.get("probe") or {}).get("size"), "reason": d["reason"],
-                 "key": key, "category": d.get("category", ""), "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
+                 "key": key, "category": d.get("category", ""), "quality": quality, "fmt": fmt, "log": [], "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
             if local_file: j["local_file"] = local_file
             self.jobs[j["id"]] = j
+            self._log(j, "Ajouté — " + d["reason"])
             if headers or auth:
                 store.update(self.spath, {}, lambda s: s.update({j["id"]: {"headers": headers, "auth": auth or {}}}), private=True)
             self.dirty = True
             self._persist(force=True)
             return self.view(j)
+
+    def _log(self, j, text):
+        j.setdefault("log", []).append([round(time.time()), security.redact(str(text))[:300]]); del j["log"][:-60]
 
     def _get(self, jid):
         j = self.jobs.get(jid)
@@ -144,11 +169,34 @@ class Manager:
             j["status"] = "cancelled"; j["speed"] = 0; j["finished"] = time.time()
             self._drop_secrets(jid); self.dirty = True
 
-    def remove(self, jid):
+    def remove(self, jid, delete_file=False):
         with self.lock:
             j = self._get(jid)
             if j["status"] in ACTIVE + ("paused",): self.cancel(jid)
+            if delete_file: self.delete_file(j)
             self.jobs.pop(jid, None); self._drop_secrets(jid); self.dirty = True
+
+    def delete_file(self, j):
+        """Supprime le fichier téléchargé (et ses restes) — uniquement s'il est dans le dossier de destination du téléchargement."""
+        p = j.get("path")
+        if not p: return False
+        real, root = pathlib.Path(p).resolve(), pathlib.Path(j["dest"]).resolve()
+        if root not in real.parents: raise security.Rejected("fichier hors du dossier de destination")
+        for f in (real, pathlib.Path(str(real) + ".aria2"), pathlib.Path(str(real) + ".part")):
+            try: f.unlink()
+            except OSError: pass
+        return True
+
+    def target(self, jid, what):
+        """Chemin à ouvrir (fichier ou dossier) pour un téléchargement ; limité au dossier de destination."""
+        j = self._get(jid); dest = pathlib.Path(j["dest"]).resolve()
+        if what == "folder":
+            p = pathlib.Path(j["path"]).resolve().parent if j.get("path") and os.path.exists(j["path"]) else dest
+        else:
+            p = pathlib.Path(j.get("path") or "").resolve()
+            if not (j.get("path") and p.is_file()): raise security.Rejected("fichier introuvable")
+        if dest != p and dest not in p.parents: raise security.Rejected("chemin hors du dossier de destination")
+        return str(p)
 
     def set_priority(self, jid, p):
         with self.lock: self._get(jid)["priority"] = int(p); self.dirty = True
@@ -225,6 +273,7 @@ class Manager:
                 if p:
                     with self.lock: j["est_size"] = p["size"] or j.get("est_size")
                     name = job.get("filename") or (p["name"] and security.safe_filename(p["name"]))
+                    if name and not job.get("filename"): job["filename"] = name          # nom du Content-Disposition (Unicode) imposé à aria2
                     if name and p["size"]:
                         f = os.path.join(job["dest"], name)
                         if os.path.isfile(f) and os.path.getsize(f) == p["size"] and not os.path.exists(f + ".aria2"):
@@ -241,7 +290,7 @@ class Manager:
                 self.handles[jid] = h; j["status"] = "active"; self.base[jid] = j.get("done", 0); j["_t0"] = time.time()
         except Exception as e:
             with self.lock:
-                j["status"] = "error"; j["error"] = security.redact(str(e))[:200]; j["finished"] = time.time()
+                j["status"] = "error"; j["error"] = security.redact(str(e))[:200]; j["finished"] = time.time(); self._log(j, "Erreur : " + j["error"])
 
     def _poll(self, j, eff):
         jid = j["id"]; eng = self.engines[j["engine"]]
@@ -250,7 +299,9 @@ class Manager:
             eng.forget(self.handles[jid]); self.handles[jid] = st["followed"]; self.base[jid] = 0
             st = eng.status(self.handles[jid])
         j["speed"], j["conns"], j["eta"] = st["speed"], st["conns"], st["eta"]
-        j["phase"] = st.get("phase") or ("telechargement" if st["speed"] or st["done"] else "connexion"); j["detail"] = st.get("detail", "")
+        ph = st.get("phase") or ("telechargement" if st["speed"] or st["done"] else "connexion")
+        if ph != j.get("phase"): self._log(j, {"analyse": "Analyse du lien", "connexion": "Connexion au serveur", "telechargement": "Téléchargement", "fusion": "Fusion FFmpeg", "conversion": "Conversion"}.get(ph, ph))
+        j["phase"] = ph; j["detail"] = st.get("detail", ""); j["bitmap"] = st.get("bitmap")
         if st["total"]: j["total"] = st["total"]
         if st["name"]: j["title"] = st["name"]
         delta = max(0, st["done"] - self.base.get(jid, 0))
@@ -263,7 +314,7 @@ class Manager:
         self.dirty = True
         if st["state"] == "done": self._finish(j, st)
         elif st["state"] == "error":
-            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"
+            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"; self._log(j, "Erreur : " + st["error"])
             eng.forget(self.handles.pop(jid, "")); self._drop_secrets(jid)
         elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
 
@@ -279,6 +330,7 @@ class Manager:
         j.update(status="error" if problem else "done", error=problem, path=path, finished=time.time(), speed=0, eta=None, conns=0)
         if st.get("total"): j["total"] = j["done"] = st["total"]
         if already: j["reason"] = "déjà présent : aucun octet retransféré"
+        self._log(j, "Terminé — " + (j["reason"] if already else os.path.basename(path)))
         self._drop_secrets(jid)
         if not problem:
             entry = {"id": jid, "url": j["url"], "key": j["key"], "mode": j["mode"], "engine": j["engine"], "title": j["title"] or os.path.basename(path),
@@ -288,7 +340,8 @@ class Manager:
 
     # ── lecture ─────────────────────────────────────────────────────────
     def view(self, j) -> dict:
-        v = {k: j.get(k) for k in PERSIST + ("speed", "conns", "eta")}
+        v = {k: j.get(k) for k in PERSIST + ("speed", "conns", "eta", "phase", "detail", "bitmap")}
+        v["cat"] = category_of(j)
         v["avg_speed"] = (j["done"] / max(1, time.time() - (j.get("_t0") or time.time()) )) if j["status"] in ACTIVE and j.get("_t0") else 0
         v["remaining"] = max(0, (j["total"] or 0) - (j["done"] or 0)) if j["total"] else None
         return v
@@ -298,9 +351,10 @@ class Manager:
             eff = config.effective(self.cfg); jobs = [self.view(j) for j in self.jobs.values()]
             jobs.sort(key=lambda v: (-(v["priority"] or 0), v["created"]))
             c = self.usage.caps(self.cfg)
-            return {"jobs": jobs, "queue_paused": self.queue_paused, "effective": eff, "caps": c,
+            return {"version": __version__, "jobs": jobs, "queue_paused": self.queue_paused, "effective": eff, "caps": c,
                     "speed": sum(v["speed"] or 0 for v in jobs), "avg_speed": self.usage.avg_speed(60),
-                    "series": [round(s) for _, s in self.usage.samples[-120:]], "hours24": self.usage.last_24h(),
+                    "series": [round(s) for _, s in self.usage.samples], "hours24": self.usage.last_24h(),
+                    "peak": max([x for _, x in self.usage.samples] or [0]), "series_secs": round(self.usage.samples[-1][0] - self.usage.samples[0][0]) if len(self.usage.samples) > 1 else 0,
                     "counts": {k: sum(1 for v in jobs if v["status"] in grp) for k, grp in
                                {"active": ACTIVE, "queued": ("queued", "scheduled"), "paused": ("paused",), "done": ("done",), "failed": ("error", "cancelled")}.items()},
                     "engines": {n: {"available": e.available(), "version": getattr(e, "version", "")} for n, e in self.engines.items()},

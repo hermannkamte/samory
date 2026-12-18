@@ -63,12 +63,15 @@ jobs:
           name: release
           path: |
             release/*
+            win-shots/*
             setup.log
             packaging/engines/engines.json
-      - name: GitHub Release (si absente)
+      - name: GitHub Release (si absente ET validée)
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
+          # Garde-fou : aucune publication tant que le fichier RELEASE_APPROVED (version validée par Hermann Kamté) n'existe pas à la racine.
+          if [ "$(cat RELEASE_APPROVED 2>/dev/null)" != "$(python -c 'import samory;print(samory.__version__)')" ]; then echo "publication non validée : aucune release créée"; exit 0; fi
           V="v$(python -c 'import samory;print(samory.__version__)')"
           if gh release view "$V" >/dev/null 2>&1; then echo "release $V existe déjà"; else
             gh release create "$V" release/* --target "$GITHUB_SHA" --title "SAMORY $V" --notes-file docs/RELEASE_NOTES.md; fi

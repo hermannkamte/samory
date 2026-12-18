@@ -91,11 +91,13 @@ class YtdlpEngine:
         if js:
             c += ["--js-runtimes", f"deno:{js}"]
         if audio:
-            c += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0" if not eff["economy"] else "5"]
+            af = job.get("fmt") if job.get("fmt") in ("mp3", "m4a", "opus", "flac", "wav") else "mp3"
+            c += ["-f", "bestaudio/best", "-x", "--audio-format", af, "--audio-quality", "0" if not eff["economy"] else "5"]
         else:
-            h = 480 if eff["economy"] else None
+            h = job.get("quality") or (480 if eff["economy"] else None)
             fmt = f"bv*[height<={h}]+ba/b[height<={h}]/b" if h else "bv*+ba/b"
-            c += ["-f", fmt, "--merge-output-format", "mp4"]
+            vf = job.get("fmt") if job.get("fmt") in ("mp4", "mkv", "webm") else "mp4"
+            c += ["-f", fmt, "--merge-output-format", vf]
         tmpl = "%(playlist_index)s - %(title).150B.%(ext)s" if pl else "%(title).150B.%(ext)s"
         c += ["-o", os.path.join(out, tmpl)]
         if eff["speed_limit_kbps"]:
@@ -193,6 +195,24 @@ class YtdlpEngine:
 
     def shutdown(self):
         for h in list(self.runs): self.stop(h)
+
+    def formats(self, url: str, timeout=60) -> dict:
+        """Résolutions et formats réellement proposés par la source (métadonnées seulement, rien n'est téléchargé)."""
+        if not self.cmd: raise security.Rejected("yt-dlp introuvable")
+        args = list(self.cmd) + ["--ignore-config", "--encoding", "utf-8", "--no-playlist", "-J", "--skip-download", "--socket-timeout", "20"]
+        js = which("deno", self.cfg.get("deno_path", ""))
+        if js: args += ["--js-runtimes", f"deno:{js}"]
+        if self.cfg.get("proxy"): args += ["--proxy", self.cfg["proxy"]]
+        r = subprocess.run(args + ["--", url], capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
+        if r.returncode != 0:
+            err = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["échec de l'analyse"])[-1]
+            raise security.Rejected(security.redact(hint(err, self.cmd, js))[:300])
+        j = json.loads(r.stdout.decode("utf-8", "replace"))
+        fs = j.get("formats") or []
+        heights = sorted({f["height"] for f in fs if f.get("height") and f.get("vcodec") not in (None, "none")}, reverse=True)
+        return {"title": j.get("title"), "duration": j.get("duration"), "extractor": j.get("extractor_key"), "heights": heights,
+                "has_audio": any(f.get("acodec") not in (None, "none") for f in fs), "playlist": j.get("_type") == "playlist",
+                "size": j.get("filesize") or j.get("filesize_approx")}
 
     def probe(self, url: str, timeout=40) -> dict | None:
         """Estimation préalable (métadonnées seulement, aucun média téléchargé)."""

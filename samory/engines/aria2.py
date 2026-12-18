@@ -84,6 +84,10 @@ class Aria2Engine:
              "user-agent": "Samory/4"}
         if job.get("filename"):
             o["out"] = security.safe_filename(job["filename"])
+        elif job.get("kind", "http") == "http":                  # aria2 n'enlève pas le pourcentage-encodage : « é » deviendrait « %C3%A9 » sur le disque
+            import urllib.parse
+            seg = urllib.parse.urlparse(job["url"]).path.rsplit("/", 1)[-1]
+            if "%" in seg and urllib.parse.unquote(seg) != seg: o["out"] = security.safe_filename(urllib.parse.unquote(seg))
         if job.get("checksum"):
             o["checksum"] = job["checksum"]                      # ex. sha-256=hex
         hdr = []
@@ -120,7 +124,7 @@ class Aria2Engine:
     def status(self, gid: str) -> Status:
         try:
             r = self._rpc("tellStatus", gid, ["status", "totalLength", "completedLength", "downloadSpeed", "uploadLength",
-                                              "connections", "errorMessage", "errorCode", "followedBy", "files", "bittorrent", "verifiedLength", "verifyIntegrityPending"])
+                                              "connections", "errorMessage", "errorCode", "followedBy", "files", "bittorrent", "verifiedLength", "verifyIntegrityPending", "bitfield", "numPieces"])
         except EngineError as e:
             return Status("error", error=str(e))
         st = r["status"]
@@ -136,6 +140,10 @@ class Aria2Engine:
         s = Status(state, total=total, done=done, speed=spd, conns=int(r.get("connections", 0)), name=name,
                    uploaded=int(r.get("uploadLength", 0)), followed=(r.get("followedBy") or [None])[0])
         s["eta"] = int((total - done) / spd) if spd and total else None
+        bf, n = r.get("bitfield") or "", int(r.get("numPieces") or 0)
+        if bf and n:                                            # carte réelle des segments reçus, ramenée à 48 cases
+            bits = bin(int(bf, 16))[2:].zfill(len(bf) * 4)[:n]; k = min(48, n)
+            s["bitmap"] = [round(bits[i * n // k:(i + 1) * n // k].count("1") / max(1, (i + 1) * n // k - i * n // k), 2) for i in range(k)]
         if st == "error":
             s["error"] = r.get("errorMessage", "")[:200] or f"code {r.get('errorCode')}"
         if files and st == "complete":

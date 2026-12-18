@@ -24,6 +24,7 @@ DEFAULTS = {
     "migrated_v3": False,
     "first_run_done": False,
     "cookies_from_browser": "",
+    "ui": {},                              # préférences d'interface (largeurs de colonnes, panneaux, menu latéral)
     "deno_path": "",
 }
 FILE = "config.json"

@@ -102,10 +102,25 @@ msg = json.dumps({"cmd": "ping"}).encode(); p.stdin.write(struct.pack("=I", len(
 n = struct.unpack("=I", p.stdout.read(4))[0]; resp = json.loads(p.stdout.read(n)); p.kill()
 check("hôte natif répond", resp.get("ok") and resp.get("service"), str(resp))
 
-# --- 6. GUI -------------------------------------------------------------------
+# --- 6. interface : lancement comme le raccourci du bureau, puis lecture réelle de la page par Edge ----------------
 kill_all()
-g = subprocess.Popen([str(APP / "Samory.exe")]); time.sleep(8)
-check("GUI vivante et service actif", g.poll() is None and client() is not None)
+(UP / "Downloads" / "Samory").mkdir(parents=True, exist_ok=True)
+g = subprocess.run([str(APP / "Samory.exe")], timeout=60); c = wait(client, 40)
+check("Samory.exe (icône) : service actif", c)
+j2 = c.post("/api/add", {"url": o.url("/dl/small.bin"), "force": True})
+wait(lambda: any(x["status"] == "done" for x in c.state()["jobs"]), 60)
+ps = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*--app=http://127.0.0.1*' } | Measure-Object | % Count"], capture_output=True, text=True)
+check("fenêtre d'application Edge ouverte par Samory.exe", ps.stdout.strip() not in ("", "0"), ps.stdout + ps.stderr)
+subprocess.run(["taskkill", "/F", "/T", "/IM", "msedge.exe"], capture_output=True); time.sleep(1)
+info = json.loads((HOME / "service.json").read_text()); url = f"http://127.0.0.1:{info['port']}/ui/#{info['token']}"
+edge = next(p for p in (os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\Edge\Application\msedge.exe", os.environ.get("ProgramFiles", "") + r"\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+shots = ROOT / "win-shots"; shots.mkdir(exist_ok=True)
+prof = ROOT / "edge-prof"; common = [edge, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", "--virtual-time-budget=9000", "--window-size=1500,900"]
+dom = subprocess.run(common + ["--dump-dom", url], capture_output=True, timeout=90, text=True, encoding="utf-8").stdout
+check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[:300])
+check("interface réelle : aucun contenu fictif", "Conférence_HK" not in dom and "ubuntu-26.04" not in dom)
+subprocess.run(common + [f"--screenshot={shots / 'samory-ui-win-light.png'}", url], capture_output=True, timeout=90)
+check("capture Windows de l'interface enregistrée", (shots / "samory-ui-win-light.png").exists() and (shots / "samory-ui-win-light.png").stat().st_size > 20000)
 kill_all()
 
 # --- 7. portable --------------------------------------------------------------

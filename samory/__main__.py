@@ -31,7 +31,7 @@ def main(argv=None):
     if cmd in ("--version", "version"):
         from . import __version__; print(__version__); return 0
     if cmd == "gui":
-        from .ui.app import main as g; return g()
+        from .ui.window import main as g; return g()
     print("usage: samory [gui|serve|host|install-host|add URL...]"); return 2
 
 if __name__ == "__main__":
