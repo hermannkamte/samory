@@ -38,8 +38,9 @@ class Origin:
                 if m:
                     start = int(m.group(1)); end = int(m.group(2)) if m.group(2) else end; code = 206
                 self.send_response(code)
-                ctype = "application/vnd.apple.mpegurl" if path.endswith(".m3u8") else "video/mp2t" if path.endswith(".ts") else "application/octet-stream"
+                ctype = getattr(o, "ctype", {}).get(path) or ("application/vnd.apple.mpegurl" if path.endswith(".m3u8") else "video/mp2t" if path.endswith(".ts") else "application/octet-stream")
                 self.send_header("Content-Type", ctype); self.send_header("Accept-Ranges", "bytes")
+                if path.startswith("/dl/"): self.send_header("Content-Disposition", f'attachment; filename="{path.split("/")[-1]}"')
                 self.send_header("Content-Length", str(end - start + 1))
                 if code == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
                 self.end_headers()

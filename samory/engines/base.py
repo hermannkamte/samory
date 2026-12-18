@@ -15,8 +15,15 @@ class Status(dict):
 
 
 def which(name: str, configured: str = "") -> str | None:
+    """Ordre : chemin configuré → composant embarqué (PyInstaller) → dossier bin de SAMORY → PATH."""
+    from .. import paths
     if configured and os.path.isfile(configured):
         return configured
+    exe = name + (".exe" if os.name == "nt" else "")
+    for d in (os.path.join(getattr(sys, "_MEIPASS", ""), "bin"), str(paths.bin_dir())):
+        f = os.path.join(d, exe)
+        if d and os.path.isfile(f):
+            return f
     return shutil.which(name)
 
 

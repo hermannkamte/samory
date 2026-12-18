@@ -28,3 +28,9 @@ def legacy_files() -> dict:
     """Fichiers de la v3 (conservés tels quels lors de la migration)."""
     h = pathlib.Path.home()
     return {"config": h / "yt-dlp-config.json", "history": h / "yt-dlp-history.json", "queue": h / "yt-dlp-queue.json"}
+
+
+def bin_dir():
+    d = home() / "bin"
+    d.mkdir(parents=True, exist_ok=True)
+    return d

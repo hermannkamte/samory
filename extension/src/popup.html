@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="popup.css"><title>Samory</title></head>
+<body>
+<header><div class="brand"><b>HK.</b><span>SAMORY</span></div><div id="conn" class="chip" title="Connexion à l'application locale">…</div></header>
+<nav id="tabs" role="tablist">
+  <button data-tab="det" class="on" role="tab">Détecté <i id="n-det">0</i></button>
+  <button data-tab="links" role="tab">Liens</button>
+  <button data-tab="queue" role="tab">File <i id="n-q">0</i></button>
+  <button data-tab="set" role="tab">Réglages</button>
+</nav>
+<main>
+  <section id="p-det" class="on"><div class="bar"><label class="chk"><input type="checkbox" id="all-det"> tout</label><button id="dl-det" class="primary">Télécharger</button></div><ul id="l-det" class="list"></ul><p id="e-det" class="empty"></p></section>
+  <section id="p-links"><div class="bar"><input id="flt" class="input" placeholder="Filtrer (ex. .pdf .zip)"><button id="dl-links" class="primary">Télécharger</button></div><label class="chk"><input type="checkbox" id="all-links"> tout sélectionner</label><ul id="l-links" class="list"></ul><p id="e-links" class="empty"></p></section>
+  <section id="p-queue"><div class="stat"><div><small>Vitesse</small><b id="s-speed">—</b></div><div><small>Actifs</small><b id="s-act">0</b></div><div><small>Aujourd'hui</small><b id="s-day">—</b></div></div><ul id="l-queue" class="list"></ul><p id="e-queue" class="empty"></p><div class="bar"><button id="b-qpause">Pause file</button><button id="b-open">Ouvrir Samory</button></div></section>
+  <section id="p-set">
+    <label class="row"><span>Intercepter les téléchargements du navigateur</span><input type="checkbox" id="s-int"></label>
+    <label class="row"><span>Actif sur ce site <em id="s-host"></em></span><input type="checkbox" id="s-site"></label>
+    <label class="row"><span>Taille minimale à intercepter (Mo)</span><input type="number" min="0" id="s-min" class="input sm"></label>
+    <label class="row"><span>Mode économique</span><input type="checkbox" id="s-eco"></label>
+    <label class="row"><span>Profil réseau</span><select id="s-prof" class="input sm"></select></label>
+    <div class="row"><span>Détection des flux et médias <small>(demande l'accès aux sites)</small></span><button id="b-perm">Activer</button></div>
+    <label class="row"><span>Envoyer les cookies de ce site <small>(liens authentifiés)</small></span><input type="checkbox" id="s-cookie"></label>
+    <p class="note">Les données restent sur cet ordinateur : l'extension ne parle qu'à l'application Samory locale.</p>
+  </section>
+</main>
+<footer id="msg" role="status"></footer>
+<script src="popup.js" type="module"></script></body></html>
