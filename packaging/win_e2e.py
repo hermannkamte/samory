@@ -1,5 +1,7 @@
 """Test de bout en bout de l'installation Windows (CI windows-latest) : installe SAMORY-Setup-x64.exe en silencieux puis vérifie réellement
 raccourcis, hôte natif, migration v3, téléchargement, reprise après arrêt brutal, HLS, GUI, portable, désinstallation."""
+import sys
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import hashlib, json, os, pathlib, shutil, struct, subprocess, sys, time, zipfile, winreg
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
@@ -118,7 +120,7 @@ edge = next(p for p in (os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\E
 shots = ROOT / "win-shots"; shots.mkdir(exist_ok=True)
 prof = ROOT / "edge-prof"; common = [edge, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", "--virtual-time-budget=9000", "--window-size=1500,900"]
 dom = subprocess.run(common + ["--dump-dom", url], capture_output=True, timeout=90, text=True, encoding="utf-8").stdout
-check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[-1500:])
+check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[-300:] if not ("small.bin" in dom) else "")
 check("interface réelle : aucun contenu fictif", "Conférence_HK" not in dom and "ubuntu-26.04" not in dom)
 subprocess.run(common + [f"--screenshot={shots / 'samory-ui-win-light.png'}", url], capture_output=True, timeout=90)
 check("capture Windows de l'interface enregistrée", (shots / "samory-ui-win-light.png").exists() and (shots / "samory-ui-win-light.png").stat().st_size > 20000)
