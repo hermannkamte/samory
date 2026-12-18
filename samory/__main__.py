@@ -1,4 +1,4 @@
-import sys
+import sys, time
 
 def main(argv=None):
     import os
@@ -6,6 +6,14 @@ def main(argv=None):
         if getattr(sys, n) is None: setattr(sys, n, open(os.devnull, "w"))
     a = (argv or sys.argv[1:]) or ["gui"]
     cmd = a[0]
+    try:                                                 # journal de diagnostic local (jamais envoyé) : exceptions + vidage si blocage > 60 s
+        import faulthandler
+        from . import paths
+        _log = open(paths.file("samory.log"), "a", buffering=1); _log.write(f"\n--- {time.ctime()} {a}\n")
+        faulthandler.enable(_log)
+        if cmd in ("install-host", "uninstall-host", "add", "host"): faulthandler.dump_traceback_later(60, file=_log)
+    except Exception:
+        pass
     if cmd == "serve":
         from .service import run_server, find_running
         if find_running(): print("déjà en cours"); return 0

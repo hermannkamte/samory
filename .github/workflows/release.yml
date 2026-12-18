@@ -9,6 +9,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,7 +42,8 @@ jobs:
           Compress-Archive -Path pt/Samory -DestinationPath release/SAMORY-Portable-x64.zip
           Copy-Item extension/dist/*.zip release/
       - name: Test E2E Windows (installation réelle)
-        run: python packaging/win_e2e.py
+        timeout-minutes: 15
+        run: python -u packaging/win_e2e.py
       - name: Sommes SHA-256
         shell: pwsh
         run: |

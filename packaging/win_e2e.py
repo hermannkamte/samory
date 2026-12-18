@@ -39,8 +39,12 @@ for n, v in old.items(): (UP / n).write_text(v)
 before = {n: (UP / n).read_bytes() for n in old}
 
 # --- 1. installation silencieuse --------------------------------------------
-r = subprocess.run([str(REL / "SAMORY-Setup-x64.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=desktopicon", "/LOG=" + str(ROOT / "setup.log")])
-check("installateur code 0", r.returncode == 0, r.returncode)
+try:
+    r = subprocess.run([str(REL / "SAMORY-Setup-x64.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=desktopicon", "/LOG=" + str(ROOT / "setup.log")], timeout=240)
+    rc = r.returncode
+except subprocess.TimeoutExpired:
+    rc = "timeout"; subprocess.run(["tasklist"]); lg = HOME / "samory.log"; print(lg.read_text(errors="replace") if lg.exists() else "pas de samory.log")
+check("installateur code 0", rc == 0, rc)
 for f in ("Samory.exe", "samory-host.exe", "bin/aria2c.exe", "bin/yt-dlp.exe", "bin/ffmpeg.exe", "extension/chromium/manifest.json", "extension/firefox/manifest.json"):
     check("fichier installé " + f, (APP / f).exists())
 desk = pathlib.Path(os.environ["USERPROFILE"]) / "Desktop" / "SAMORY.lnk"
