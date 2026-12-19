@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Samory",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Envoie vos téléchargements, flux et médias à l'application locale Samory (aria2 · yt-dlp · FFmpeg).",
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "browser_specific_settings": { "gecko": { "id": "samory@hermann-kamte.com", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },

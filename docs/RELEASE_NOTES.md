@@ -44,3 +44,9 @@ Migration automatique depuis la v3 (fichiers d'origine conservés). Limites conn
 - Cause probable sous Windows (à confirmer par le diagnostic réel de RAIDER) : yt-dlp écrit « Failed to decrypt with DPAPI » (cookies chiffrés par Chrome/Edge récents) sans le mot « cookie » ; l'ancien filtre ne le reconnaissait pas. Messages désormais distincts : navigateur verrouillé / cookies protégés par le navigateur (non contourné) / profil introuvable.
 - Le diagnostic (`/api/diagnostic`) teste la session choisie (`--cookies-from-browser`) pour afficher l'erreur réelle de yt-dlp.
 - Mot de passe proxy protégé par DPAPI sous Windows (ancien clair relu puis protégé à l'enregistrement).
+
+## RC.4 (suite) — extensions : vrai gestionnaire de téléchargements (non publiée)
+- Cause des prises en charge intempestives (audit du code) : l'extension détournait **tout** téléchargement créé par le navigateur, sans confirmation, sans liste de types (« tout » par défaut), sans tenir compte des téléchargements lancés par un site ou une autre extension, et le filtre de taille ne s'appliquait pas (taille inconnue à la création). Aucun chemin du code ne télécharge les ressources d'affichage (images, scripts…) ; la détection (optionnelle) ne fait que compter.
+- Maintenant : types usuels par défaut (modifiable), exclusions par site/type/MIME, fenêtre de confirmation (Samory / navigateur / annuler), mode « envoyer directement », interrupteur immédiat (menu de l'icône, pastille OFF), détection des doublons (file + historique), téléchargement mis en pause pendant la décision (jamais deux copies), détection de flux limitée aux requêtes média/XHR.
+- Compatibilité Firefox : appels « promesse » (le rappel `chrome.*` est refusé par `browser.*`), erreur de déconnexion de l'hôte natif lue via `port.error`.
+- Permissions inchangées (nativeMessaging, downloads, contextMenus, storage, activeTab, scripting ; webRequest, cookies et hôtes en option, accordés par l'utilisateur).

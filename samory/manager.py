@@ -92,6 +92,18 @@ class Manager:
             self.engines["aria2"].set_limit(config.effective(self.cfg)["speed_limit_kbps"])
 
     # ── commandes ───────────────────────────────────────────────────────
+    def duplicate_of(self, url: str) -> dict:
+        """Doublon éventuel (sans accès réseau : le routage se fait sans sonde) : {"duplicate": "déjà dans la file"|"déjà téléchargé", ...} ou {}."""
+        d = sources.route(url, probe=False, proxy=self.cfg.get("proxy", ""))
+        key = url_key(d["url"], "video" if d["engine"] == "ytdlp" else "file")
+        with self.lock:
+            for j in self.jobs.values():
+                if j["key"] == key and j["status"] not in FINAL: return {"duplicate": "déjà dans la file", "title": j.get("title") or "", "status": j["status"]}
+        if self.cfg.get("skip_duplicates"):
+            for h in store.read(self.hpath, []):
+                if h.get("key") == key and h.get("path") and os.path.isfile(h["path"]): return {"duplicate": "déjà téléchargé", "path": h["path"], "title": h.get("title") or ""}
+        return {}
+
     def add(self, url, mode="auto", dest_sub=None, priority=0, start_at=None, headers=None, auth=None,
             filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None, cookies=None) -> dict:
         url = security.check_url(url)

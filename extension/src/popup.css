@@ -1,6 +1,6 @@
 *{box-sizing:border-box}html,body{margin:0}body{width:380px;min-height:420px;max-height:600px;background:var(--bg);color:var(--ink);font:13px/1.4 var(--font);display:flex;flex-direction:column}
 header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--side);color:var(--side-ink)}
-.brand b{font-size:20px;font-weight:700;letter-spacing:-.02em}.brand span{margin-left:10px;font-size:11px;letter-spacing:.14em;color:#8C8C93}
+.brand{display:flex;align-items:center}.brand img{display:block}.brand span{margin-left:10px;font-size:11px;letter-spacing:.14em;color:#8C8C93}
 .chip{font:600 10.5px var(--mono);padding:3px 8px;border-radius:6px;background:var(--sunken);color:var(--muted)}.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.bad{background:var(--bad-soft);color:var(--bad)}
 nav{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--line);background:var(--surface)}
 nav button{flex:1;border:0;background:none;color:var(--muted);padding:9px 4px;font:inherit;cursor:pointer;border-bottom:2px solid transparent}nav button.on{color:var(--ink);border-color:var(--accent);font-weight:600}

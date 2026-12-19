@@ -24,3 +24,6 @@ Aucune donnée n'étant détenue par l'éditeur, il n'y a rien à lui demander :
 
 ## Contact / modifications
 Questions : issues du dépôt https://github.com/hermannkamte/samory. Toute modification de cette politique figure dans l'historique du dépôt et les notes de version.
+
+## Extensions de navigateur
+Permissions obligatoires : `nativeMessaging` (parler à l'application locale), `downloads` (voir/mettre en pause/annuler les téléchargements du navigateur), `contextMenus`, `storage` (vos réglages), `activeTab` et `scripting` (lister les liens de la page à votre demande). Optionnelles, accordées par vous : `webRequest` + accès aux sites (détection des flux, en-têtes seulement, rien n'est stocké ni envoyé hors de l'ordinateur) et `cookies` (par site, pour les liens authentifiés). L'extension ne fait aucune requête réseau elle-même.

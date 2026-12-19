@@ -14,6 +14,7 @@ try {
   const extId = new URL(sw.url()).host; out.extId = extId;
   const native = (msg) => sw.evaluate((m) => native(m), msg);
   out.steps.ping = await native({ cmd: "ping" });
+  await sw.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [] } }));
   const page = await ctx.newPage();
 
   // 1) interception d'un téléchargement navigateur → file Samory
@@ -35,14 +36,14 @@ try {
   out.steps.multi = await pop2.evaluate((urls) => new Promise((r) => chrome.runtime.sendMessage({ type: "send", urls }, r)), cfg.multi);
 
   // 4) site désactivé : le navigateur télécharge lui-même
-  await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, minSizeMb: 1, exts: "", disabledSites: [h], cookieSites: [] } }), new URL(cfg.pageUrl).hostname);
+  await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [h], cookieSites: [] } }), new URL(cfg.pageUrl).hostname);
   await page.bringToFront();
   const dl = page.waitForEvent("download", { timeout: 10000 }).catch(() => null);
   await page.click("#dl2"); const d = await dl; out.steps.site_disabled_browser_download = d ? d.suggestedFilename() : null;
-  await sw.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [] } }));
+  await sw.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [] } }));
 
   // 5) cookies : opt-in par site → en-tête Cookie transmis au serveur d'origine
-  await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [h] } }), new URL(cfg.pageUrl).hostname);
+  await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [h] } }), new URL(cfg.pageUrl).hostname);
   await ctx.addCookies([{ name: "sid", value: "E2ECOOKIE", url: cfg.pageUrl }]);
   out.steps.cookie_send = await sw.evaluate((u) => send([u], {}), cfg.cookieUrl);
   await sleep(4000);

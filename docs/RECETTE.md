@@ -16,7 +16,7 @@
 - [ ] Téléchargement direct (fichier léger), pause, reprise, annulation
 - [ ] Nom accentué conservé (UTF-8)
 - [ ] Vidéo, audio (mp3), flux HLS
-- [ ] Interception navigateur (extension, geste humain requis) — voir `docs/INSTALL.md`
+- [ ] Interception navigateur — voir `docs/INSTALL.md` et la recette « Extensions » ci-dessous
 - [ ] Menu contextuel, qualité/format, colonnes redimensionnables, thèmes Clair/Sombre/Auto
 - [ ] Icône SAMORY dans la barre des tâches (non vérifiée visuellement : à confirmer)
 - [ ] Sélecteur de dossier Windows
@@ -26,3 +26,17 @@
 
 ## Attacher les ordinateurs à la session (facultatif pour la RC)
 Application Claude de bureau → Réglages → Claude Code → Remote Control : ajouter un dossier sur chaque PC, laisser Claude ouvert, puis dire « prêt ». Un ordinateur par session, approbation à chaque attache.
+
+
+## Recette « Extensions » (Chrome, Edge, Firefox — à faire sur chaque navigateur, RAIDER puis PC HKA)
+Réglages de l'extension : mode « Demander » (défaut). Vérifier dans le gestionnaire de tâches / l'onglet réseau que rien ne se télécharge hors des actions ci-dessous.
+- [ ] Navigation sur 3 sites variés (images, scripts, polices, iframes) : **aucune** fenêtre de confirmation, aucune entrée dans SAMORY, aucun téléchargement.
+- [ ] Lecture d'une vidéo (YouTube autorisé, site de streaming) : aucune prise en charge automatique ; la pastille « Détecté » n'apparaît que si la détection est activée.
+- [ ] Clic sur un lien PDF, ZIP, EXE, image (téléchargement volontaire) : la fenêtre « Télécharger avec Samory / avec le navigateur / Annuler » s'ouvre ; *Samory* → une seule entrée dans la file, rien dans les téléchargements du navigateur.
+- [ ] *Télécharger avec le navigateur* → le navigateur télécharge, SAMORY n'a rien. *Annuler* ou fermer la fenêtre → rien nulle part.
+- [ ] Même lien deux fois : la fenêtre signale « Déjà dans la file » / « Déjà téléchargé » ; aucun second téléchargement.
+- [ ] Menu de l'icône : « Désactiver l'interception » → pastille OFF et le navigateur télécharge seul, immédiatement ; réactiver.
+- [ ] Exclusions (popup → Réglages) : par site, par type, types interceptés ; mode « Envoyer directement ».
+- [ ] Menu contextuel (clic droit) : lien, média, page, sélection — prise en charge manuelle même interception désactivée.
+- [ ] Consommation : pendant la navigation et la lecture, aucune connexion de `aria2`/`yt-dlp` (moniteur de ressources).
+Prouvé automatiquement (Chromium Linux réel, origine locale) par `tests/test_extension_behaviour.py` ; **non prouvé** : Chrome/Edge/Firefox sous Windows.

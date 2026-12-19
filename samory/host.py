@@ -6,7 +6,7 @@ from .service import find_running, spawn_headless
 from . import security
 
 MAX_IN = 8 * 1024 * 1024
-CMDS = {"ping", "add", "add_many", "state", "job", "queue_pause", "config", "probe", "set_config"}
+CMDS = {"ping", "add", "add_many", "state", "job", "queue_pause", "config", "probe", "set_config", "duplicate"}
 CFG_KEYS = {"economy_mode", "network_profile", "speed_limit_kbps"}       # seuls réglages modifiables depuis le navigateur
 _out = threading.Lock()
 
@@ -54,6 +54,9 @@ def handle(msg: dict, client_factory=None) -> dict:
             if msg.get("action") not in ("pause", "resume", "cancel", "remove"): return {"ok": False, "error": "action refusée"}
             return {"ok": True, **c.post(f"/api/job/{msg['id']}/{msg['action']}")}
         if cmd == "queue_pause": return {"ok": True, **c.post("/api/queue/pause", {"paused": bool(msg.get("paused", True))})}
+        if cmd == "duplicate":
+            from urllib.parse import quote
+            return {"ok": True, **c.get("/api/duplicate?url=" + quote(security.check_url(msg.get("url", "")), safe=""))}
         if cmd == "probe":
             from urllib.parse import quote
             return {"ok": True, **c.get("/api/probe?url=" + quote(security.check_url(msg.get("url", "")), safe=""))}

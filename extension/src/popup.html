@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="popup.css"><title>Samory</title></head>
 <body>
-<header><div class="brand"><b>HK.</b><span>SAMORY</span></div><div id="conn" class="chip" title="Connexion à l'application locale">…</div></header>
+<header><div class="brand"><img src="hka.svg" alt="HKA" width="24" height="17"><span>SAMORY</span></div><div id="conn" class="chip" title="Connexion à l'application locale">…</div></header>
 <nav id="tabs" role="tablist">
   <button data-tab="det" class="on" role="tab">Détecté <i id="n-det">0</i></button>
   <button data-tab="links" role="tab">Liens</button>
@@ -15,6 +15,10 @@
   <section id="p-queue"><div class="stat"><div><small>Vitesse</small><b id="s-speed">—</b></div><div><small>Actifs</small><b id="s-act">0</b></div><div><small>Aujourd'hui</small><b id="s-day">—</b></div></div><ul id="l-queue" class="list"></ul><p id="e-queue" class="empty"></p><div class="bar"><button id="b-qpause">Pause file</button><button id="b-open">Ouvrir Samory</button></div></section>
   <section id="p-set">
     <label class="row"><span>Intercepter les téléchargements du navigateur</span><input type="checkbox" id="s-int"></label>
+    <label class="row"><span>Quand un téléchargement est détecté</span><select id="s-mode" class="input sm"><option value="ask">Demander</option><option value="auto">Envoyer directement</option></select></label>
+    <label class="row"><span>Types interceptés <small>(vide = usuels ; * = tous)</small></span><input id="s-exts" class="input sm" placeholder="zip pdf exe…"></label>
+    <label class="row"><span>Types exclus</span><input id="s-excl" class="input sm" placeholder="iso txt…"></label>
+    <label class="row"><span>Sites exclus <small>(séparés par espace)</small></span><input id="s-sites" class="input sm" placeholder="exemple.com"></label>
     <label class="row"><span>Actif sur ce site <em id="s-host"></em></span><input type="checkbox" id="s-site"></label>
     <label class="row"><span>Taille minimale à intercepter (Mo)</span><input type="number" min="0" id="s-min" class="input sm"></label>
     <label class="row"><span>Mode économique</span><input type="checkbox" id="s-eco"></label>

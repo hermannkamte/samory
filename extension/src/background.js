@@ -4,7 +4,8 @@ const api = globalThis.browser ?? globalThis.chrome;
 const HOST = "com.hka.samory";
 const MEDIA_RE = /\.(m3u8|mpd|mp4|webm|mkv|mp3|m4a|aac|ogg|opus|flac|wav|ts|m4s)(\?|#|$)/i;
 const MEDIA_TYPES = /^(video|audio)\/|mpegurl|dash\+xml|x-mpegURL/i;
-const DEFAULTS = { intercept: true, minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [] };
+const DEFAULT_EXTS = "bin zip rar 7z tar gz tgz bz2 xz iso img dmg exe msi msix apk pkg deb rpm appimage pdf doc docx xls xlsx ppt pptx odt ods epub mobi csv torrent mp3 flac wav m4a aac ogg opus mp4 mkv avi mov webm wmv m4v jpg jpeg png gif webp bmp tif tiff svg heic psd".split(" ");
+const DEFAULTS = { intercept: true, mode: "ask", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html application/xhtml+xml", disabledSites: [], cookieSites: [] };
 const bypass = new Set();               // téléchargements relancés par le navigateur après échec de l'hôte (évite une boucle)
 const detected = new Map();             // tabId -> Map(url -> {url,type,size,t})
 
@@ -18,8 +19,8 @@ function ensurePort() {
   if (port) return port;
   port = api.runtime.connectNative(HOST);
   port.onMessage.addListener((m) => { const p = pending.get(m.id); if (p) { pending.delete(m.id); p.res(m); } });
-  port.onDisconnect.addListener(() => {
-    const err = (api.runtime.lastError && api.runtime.lastError.message) || "hôte natif déconnecté";
+  port.onDisconnect.addListener((p) => {
+    const err = (p && p.error && p.error.message) || (api.runtime.lastError && api.runtime.lastError.message) || "hôte natif déconnecté";
     port = null; for (const [, p] of pending) p.res({ ok: false, error: err }); pending.clear();
   });
   return port;
@@ -41,28 +42,76 @@ async function send(urls, extra = {}) {
   const one = urls.length === 1;
   const headers = { ...(extra.referer ? { Referer: extra.referer } : {}) };
   const ck = one ? await cookieHeader(urls[0]) : null; if (ck) headers.Cookie = ck;
-  const r = one ? await native({ cmd: "add", url: urls[0], headers, filename: extra.filename, mode: extra.mode }) : await native({ cmd: "add_many", urls, headers, mode: extra.mode });
+  const r = one ? await native({ cmd: "add", url: urls[0], headers, filename: extra.filename, mode: extra.mode, force: extra.force }) : await native({ cmd: "add_many", urls, headers, mode: extra.mode });
   badge(r.ok ? "✓" : "!", r.ok ? "#1D7A4C" : "#B3232F");
   return r;
 }
 function badge(text, color) { try { api.action.setBadgeText({ text }); api.action.setBadgeBackgroundColor({ color }); setTimeout(() => api.action.setBadgeText({ text: "" }), 2500); } catch {} }
 
 // ── interception des téléchargements du navigateur ──
+// Seuls les téléchargements que le NAVIGATEUR crée (api.downloads) sont concernés : jamais les ressources d'affichage (images, scripts, polices, flux de lecture).
+// Le téléchargement est mis en pause le temps de la décision (le navigateur ne le termine pas pendant la confirmation) :
+//   confirmer -> SAMORY · refuser -> le navigateur reprend · annuler -> abandonné. Aucun doublon : un seul des deux télécharge.
+const extOf = (item) => { const n = (item.filename || "").split(/[\\/]/).pop(); const src = n.includes(".") ? n : (() => { try { return new URL(item.finalUrl || item.url).pathname.split("/").pop(); } catch { return ""; } })(); return src.includes(".") ? src.split(".").pop().toLowerCase() : ""; };
+const list = (v) => String(v || "").split(/[\s,;]+/).filter(Boolean).map((e) => e.replace(/^\./, "").toLowerCase());
+const siteMatch = (sites, h) => !!h && sites.some((s) => h === s || h.endsWith("." + s));
+function shouldTake(cfg, item) {
+  if (!cfg.intercept || !/^(https?|ftp):/i.test(item.url)) return false;
+  if (item.byExtensionId) return false;                                            // téléchargement lancé par une extension : jamais détourné
+  if (siteMatch(cfg.disabledSites, hostOf(item.url)) || siteMatch(cfg.disabledSites, hostOf(item.referrer || ""))) return false;
+  const ext = extOf(item), mime = (item.mime || "").split(";")[0].trim().toLowerCase();
+  if (list(cfg.exclExts).includes(ext) || list(cfg.exclMime).includes(mime)) return false;
+  const inc = list(cfg.exts); const all = inc.includes("*");
+  if (!all && !(ext ? (inc.length ? inc : DEFAULT_EXTS).includes(ext) : /^application\/(?!xhtml)/.test(mime))) return false;      // types non listés : le navigateur s'en charge
+  if (item.fileSize > 0 && item.fileSize < cfg.minSizeMb * 1048576) return false;
+  return true;
+}
+const sess = () => api.storage.session || api.storage.local;
+const pend = { async all() { return (await sess().get("pend")).pend || {}; }, async set(id, v) { const a = await this.all(); if (v) a[id] = v; else delete a[id]; await sess().set({ pend: a }); } };
+async function handoff(item, force) {
+  try { const [cur] = await api.downloads.search({ id: item.id }); if (cur && cur.state === "complete") { badge("=", "#7C614C"); return { ok: true, duplicate: "déjà téléchargé par le navigateur" }; } } catch {}      // trop rapide pour être mis en pause : on ne le télécharge pas une seconde fois
+  try { await api.downloads.cancel(item.id); } catch {} try { await api.downloads.erase({ id: item.id }); } catch {}
+  const r = await send([item.finalUrl || item.url], { referer: item.referrer, filename: (item.filename || "").split(/[\\/]/).pop() || undefined, force });
+  if (!r.ok) { bypass.add(item.url); api.downloads.download({ url: item.url }); }          // repli : application indisponible -> le navigateur télécharge lui-même
+  else if (r.duplicate) badge("=", "#7C614C");                                               // déjà connu de SAMORY : rien n'est retéléchargé
+  return r;
+}
 api.downloads.onCreated.addListener(async (item) => {
   try {
     if (bypass.delete(item.url)) return;
     const cfg = await get();
-    if (!cfg.intercept || !/^(https?|ftp):/i.test(item.url)) return;
-    const h = hostOf(item.url), ref = hostOf(item.referrer || "");
-    if (cfg.disabledSites.includes(h) || cfg.disabledSites.includes(ref)) return;
-    if (item.fileSize > 0 && item.fileSize < cfg.minSizeMb * 1048576) return;
-    const exts = cfg.exts.split(/[\s,]+/).filter(Boolean).map((e) => e.replace(/^\./, "").toLowerCase());
-    if (exts.length) { const ext = (item.filename || item.url).split("?")[0].split(".").pop().toLowerCase(); if (!exts.includes(ext)) return; }
-    await api.downloads.cancel(item.id); try { await api.downloads.erase({ id: item.id }); } catch {}
-    const r = await send([item.finalUrl || item.url], { referer: item.referrer, filename: (item.filename || "").split(/[\\/]/).pop() || undefined });
-    if (!r.ok) { bypass.add(item.url); api.downloads.download({ url: item.url }); }       // repli : le navigateur télécharge lui-même
-  } catch (e) { /* ne jamais bloquer le navigateur */ }
+    if (!shouldTake(cfg, item)) return;
+    try { await api.downloads.pause(item.id); } catch {}
+    const [cur] = await api.downloads.search({ id: item.id }); if (!cur || cur.state === "complete") return;     // déjà terminé : on ne touche à rien (pas de doublon)
+    if (cfg.mode === "auto") return void handoff(item, false);
+    const dup = await native({ cmd: "duplicate", url: item.finalUrl || item.url }, 5000);
+    const info = { id: item.id, url: item.finalUrl || item.url, name: (item.filename || "").split(/[\\/]/).pop() || (() => { try { return decodeURIComponent(new URL(item.url).pathname.split("/").pop()); } catch { return item.url; } })(),
+      host: hostOf(item.url), size: item.fileSize > 0 ? item.fileSize : item.totalBytes > 0 ? item.totalBytes : 0, ext: extOf(item), mime: item.mime || "", referrer: item.referrer || "", dup: dup.ok ? dup.duplicate || "" : "", dupPath: dup.path || "", off: !dup.ok };
+    try { const w = await api.windows.create({ url: api.runtime.getURL("confirm.html?id=" + item.id), type: "popup", width: 500, height: 360, focused: true }); info.win = w.id; }
+    catch { try { await api.downloads.resume(item.id); } catch {} return; }              // pas de fenêtre possible : le navigateur reprend (rien n'est perdu)
+    await pend.set(item.id, { ...info, item: { id: item.id, url: item.url, finalUrl: item.finalUrl, referrer: item.referrer, filename: item.filename } });
+  } catch (e) { console.warn("samory:onCreated", String(e && e.message || e)); }       // ne jamais bloquer le navigateur
 });
+async function decide(id, action, o = {}) {
+  const p = (await pend.all())[id]; if (!p) return { ok: false };
+  await pend.set(id, null);
+  if (o.remember === "site") { const c = await get(); await api.storage.local.set({ cfg: { ...c, disabledSites: [...new Set([...c.disabledSites, p.host])] } }); }
+  if (o.remember === "ext" && p.ext) { const c = await get(); await api.storage.local.set({ cfg: { ...c, exclExts: [...new Set([...list(c.exclExts), p.ext])].join(" ") } }); }
+  if (action === "samory") { const r = await handoff(p.item, !!o.force); return { ok: r.ok, duplicate: r.duplicate }; }
+  if (action === "browser") { try { await api.downloads.resume(id); } catch {} return { ok: true }; }
+  try { await api.downloads.cancel(id); } catch {} try { await api.downloads.erase({ id }); } catch {}                      // annuler
+  return { ok: true };
+}
+api.windows.onRemoved.addListener(async (wid) => { for (const [id, p] of Object.entries(await pend.all())) if (p.win === wid) decide(+id, "cancel"); });   // fenêtre fermée sans réponse = annulation
+
+// interrupteur immédiat (menu de l'icône) et pastille « OFF »
+async function uiState() {
+  const c = await get();
+  try { api.action.setBadgeText({ text: c.intercept ? "" : "OFF" }); api.action.setBadgeBackgroundColor({ color: "#6B6B73" }); } catch {}
+  try { api.contextMenus.update("toggle", { title: c.intercept ? "Désactiver l'interception Samory" : "Activer l'interception Samory" }); } catch {}
+}
+api.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cfg) uiState(); });
+uiState();
 
 // ── détection des ressources téléchargeables (nécessite la permission optionnelle webRequest) ──
 function arm() {
@@ -78,7 +127,7 @@ function arm() {
     if (m.size > 200 || m.has(d.url)) return;
     m.set(d.url, { url: d.url, type, size, manifest, t: Date.now() });
     try { api.action.setBadgeText({ tabId: d.tabId, text: String(m.size) }); api.action.setBadgeBackgroundColor({ color: "#7C614C" }); } catch {}
-  }, { urls: ["<all_urls>"] }, ["responseHeaders"]);
+  }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other"] }, ["responseHeaders"]);      // jamais les pages, scripts, images, styles, polices
   api.tabs.onUpdated.addListener((id, ch) => { if (ch.status === "loading" && ch.url) { detected.delete(id); try { api.action.setBadgeText({ tabId: id, text: "" }); } catch {} } });
   api.tabs.onRemoved.addListener((id) => detected.delete(id));
 }
@@ -87,14 +136,16 @@ function arm() {
 // ── menus contextuels ──
 api.runtime.onInstalled.addListener(() => {
   const m = (id, title, contexts) => api.contextMenus.create({ id, title, contexts });
-  api.contextMenus.removeAll(() => {
+  Promise.resolve(api.contextMenus.removeAll()).then(() => {
     m("link", "Télécharger le lien avec Samory", ["link"]);
     m("media", "Télécharger ce média avec Samory", ["image", "video", "audio"]);
     m("page", "Télécharger le média de cette page (yt-dlp)", ["page"]);
     m("sel", "Télécharger les liens sélectionnés", ["selection"]);
+    m("toggle", "Désactiver l'interception Samory", ["action"]); uiState();
   });
 });
 api.contextMenus.onClicked.addListener(async (i, tab) => {
+  if (i.menuItemId === "toggle") { const c = await get(); return void api.storage.local.set({ cfg: { ...c, intercept: !c.intercept } }); }
   if (i.menuItemId === "link") return send([i.linkUrl], { referer: tab && tab.url });
   if (i.menuItemId === "media") return send([i.srcUrl], { referer: tab && tab.url });
   if (i.menuItemId === "page") return send([i.pageUrl], { mode: "video" });
@@ -122,6 +173,8 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
       case "detected": return { items: [...(detected.get(m.tabId) || new Map()).values()] };
       case "links": return { items: await pageLinks(m.tabId, false) };
       case "arm": arm(); return { ok: true };
+      case "pending": return { p: (await pend.all())[m.id] || null };
+      case "decide": return decide(m.id, m.action, m);
       case "cfg": { const c = await get(); if (m.set) await api.storage.local.set({ cfg: { ...c, ...m.set } }); return { cfg: m.set ? { ...c, ...m.set } : c }; }
     }
     return { ok: false };

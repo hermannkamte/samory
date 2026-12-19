@@ -140,6 +140,8 @@ class Service:
             return {"message": open_extension_page(b.get("browser", ""))}
         if path == "/api/ext/register" and method == "POST": return {"registered": list(install.register().keys())}
         if path == "/api/ext/unregister" and method == "POST": return {"removed": install.unregister()}
+        if path == "/api/duplicate":
+            security.check_url(q.get("url", "")); return m.duplicate_of(q["url"])
         if path == "/api/probe":
             from . import sources
             security.check_url(q.get("url", ""))

@@ -1,6 +1,6 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
-const call = (m) => new Promise((r) => api.runtime.sendMessage(m, (v) => r(v || { ok: false })));
+const call = (m) => Promise.resolve(api.runtime.sendMessage(m)).then((v) => v || { ok: false }, () => ({ ok: false }));      // forme « promesse » : valable pour chrome.* et browser.* (Firefox refuse le rappel)
 const fmt = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(2) + " Go" : n >= 1048576 ? (n / 1048576).toFixed(1) + " Mo" : n >= 1024 ? Math.round(n / 1024) + " Ko" : (n || 0) + " o");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let tab = null, host = "", cfg = null;
@@ -58,13 +58,17 @@ $("flt").addEventListener("input", () => load("links"));
 
 async function settings() {
   cfg = (await call({ type: "cfg" })).cfg; cfg._perm = await api.permissions.contains({ permissions: ["webRequest"], origins: ["<all_urls>"] });
-  $("s-int").checked = cfg.intercept; $("s-min").value = cfg.minSizeMb; $("s-host").textContent = host; $("s-site").checked = !cfg.disabledSites.includes(host);
+  $("s-int").checked = cfg.intercept; $("s-mode").value = cfg.mode; $("s-exts").value = cfg.exts; $("s-excl").value = cfg.exclExts; $("s-sites").value = cfg.disabledSites.join(" "); $("s-min").value = cfg.minSizeMb; $("s-host").textContent = host; $("s-site").checked = !cfg.disabledSites.includes(host);
   $("s-cookie").checked = cfg.cookieSites.includes(host); $("b-perm").disabled = cfg._perm; $("b-perm").textContent = cfg._perm ? "Activé" : "Activer";
   const c = await call({ type: "native", msg: { cmd: "config" } });
   if (c.ok) { $("s-eco").checked = c.config.economy_mode; $("s-prof").innerHTML = Object.keys(c.config.profiles).map((p) => `<option ${p === c.config.network_profile ? "selected" : ""}>${esc(p)}</option>`).join(""); }
 }
 const setCfg = async (patch) => { await call({ type: "cfg", set: patch }); };
 $("s-int").addEventListener("change", (e) => setCfg({ intercept: e.target.checked }));
+$("s-mode").addEventListener("change", (e) => setCfg({ mode: e.target.value }));
+$("s-exts").addEventListener("change", (e) => setCfg({ exts: e.target.value.trim() }));
+$("s-excl").addEventListener("change", (e) => setCfg({ exclExts: e.target.value.trim() }));
+$("s-sites").addEventListener("change", (e) => setCfg({ disabledSites: e.target.value.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "")).filter(Boolean) }));
 $("s-min").addEventListener("change", (e) => setCfg({ minSizeMb: Math.max(0, +e.target.value || 0) }));
 $("s-site").addEventListener("change", async (e) => { const s = new Set(cfg.disabledSites); e.target.checked ? s.delete(host) : s.add(host); cfg.disabledSites = [...s]; await setCfg({ disabledSites: cfg.disabledSites }); });
 $("s-cookie").addEventListener("change", async (e) => {
