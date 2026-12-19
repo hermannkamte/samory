@@ -1,4 +1,9 @@
-# SAMORY v4.0.1-rc.5 (pré-version pour la recette réelle — NON validée, NON finale)
+# SAMORY v4.0.1-rc.6 (pré-version pour la recette réelle — NON validée, NON finale)
+
+## RC.6 — lien collé dans l'application : session transmise automatiquement
+- Une tâche vidéo qui échoue faute de connexion (bot YouTube, 401/403) est signalée à l'extension par l'hôte natif ; si le site est autorisé, la session est envoyée et la tâche repart seule (un seul nouvel essai). Sinon la popup affiche « Session requise — Autoriser et relancer ».
+- Les secrets d'une tâche (en-têtes, session) sont conservés après une erreur pour permettre la reprise ; retirés à la fin, l'annulation ou la suppression.
+- Vérifié en Chromium réel (refus 403 → événement hôte → API cookies → reprise → terminé). Non vérifié : YouTube, Windows, Firefox.
 
 ## RC.5 — vidéo sans fermer le navigateur
 - Extension : bouton **« Télécharger cette vidéo »** (et menu contextuel). La session du site est transmise par l'API officielle `cookies` (autorisation par site), le navigateur reste ouvert. Voir `docs/VIDEO.md`.

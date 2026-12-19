@@ -478,7 +478,7 @@ async function sessionDialog(j) {
   const m = h("div", { class: "modal", onclick: e => { if (e.target === m) close(); } }, h("div", { class: "box", role: "dialog", "aria-modal": "true" },
     h("h2", { text: "Session du navigateur requise" }),
     h("div", { text: j.error }),
-    h("div", { class: "hint", text: "Méthode recommandée (navigateur ouvert, Chrome/Edge/Firefox) : dans le navigateur connecté, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo ». La session du site est transmise par l'API officielle des extensions, avec votre accord, sans rien fermer." }),
+    h("div", { class: "hint", text: "Méthode recommandée (navigateur ouvert, Chrome/Edge/Firefox, extension SAMORY installée) : connectez-vous au site dans le navigateur, puis cliquez sur l'extension : le bandeau « Session requise » propose « Autoriser et relancer » (une fois par site). La session est transmise par l'API officielle des extensions, avec votre accord, et cette tâche repart seule." }),
     h("div", { class: "hint", text: "Sinon, avec votre accord, SAMORY lira les cookies de ce navigateur, sur cet ordinateur uniquement, pour ce téléchargement. Ils ne sont ni copiés, ni envoyés, ni écrits dans les journaux. Vous restez connecté dans le navigateur ; aucun fichier à manipuler." }),
     fld("Navigateur", sb, "Chrome/Edge récents protègent leurs cookies : utilisez plutôt l'extension (ci-dessus) ou Firefox."), fld("Profil", sp),
     h("label", { class: "hint" }, rem, " Mémoriser ce choix pour les prochains téléchargements (modifiable dans Réglages)"),

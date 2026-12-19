@@ -88,6 +88,16 @@ $("s-eco").addEventListener("change", (e) => call({ type: "native", msg: { cmd: 
 $("s-prof").addEventListener("change", (e) => call({ type: "native", msg: { cmd: "set_config", values: { network_profile: e.target.value } } }));
 $("b-perm").addEventListener("click", async () => { if (await api.permissions.request({ permissions: ["webRequest"], origins: ["<all_urls>"] })) { await call({ type: "arm" }); say(t.detOn, "ok"); settings(); } });
 
+const rootOf = (h) => { const p = h.split("."); return p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? p.slice(-3).join(".") : p.slice(-2).join("."); };
+let needList = [];
+async function needs() {
+  const r = await call({ type: "need" }); needList = r.need || [];
+  $("need").hidden = !needList.length; $("need-t").textContent = needList.length ? t.needMsg([...new Set(needList.map((n) => n.host))].join(", ")) : "";
+}
+$("b-need").addEventListener("click", async () => {
+  for (const n of needList) { const root = rootOf(n.host); try { await api.permissions.request({ permissions: ["cookies"], origins: [`*://*.${root}/*`, `*://${root}/*`] }); } catch {} }      // geste utilisateur : une autorisation par site
+  await needs(); say(needList.length ? t.needStill : t.needDone, needList.length ? "err" : "ok"); setTimeout(queue, 1200);
+});
 (async () => {
   [tab] = await api.tabs.query({ active: true, currentWindow: true });
   try { host = new URL(tab.url).hostname; } catch { host = ""; }
@@ -96,5 +106,6 @@ $("b-perm").addEventListener("click", async () => { if (await api.permissions.re
   const p = await call({ type: "native", msg: { cmd: "ping" } });
   $("conn").textContent = p.ok ? t.local + " · v" + p.version : t.offline; $("conn").className = "pill " + (p.ok ? "ok" : "bad");
   if (!p.ok) say(t.noApp, "err");
+  needs();
   cfg._perm ? document.querySelector("[data-tab=det]").click() : load("queue");
 })();

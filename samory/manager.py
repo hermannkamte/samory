@@ -167,6 +167,22 @@ class Manager:
                 j["status"] = "paused"; j["speed"] = 0
             self.dirty = True
 
+    def sessions_pending(self):
+        """Tâches vidéo en échec faute de connexion, pas encore essayées avec la session de l'extension."""
+        with self.lock:
+            return [{"id": j["id"], "url": j["url"]} for j in self.jobs.values()
+                    if j["status"] == "error" and j["engine"] == "ytdlp" and not j.get("jar_tried") and ytdlp.classify(j.get("error")) in ("auth", "cookies")]
+
+    def attach_session(self, jid, jar):
+        """Session du site transmise par l'extension (API cookies, accord de l'utilisateur) : un seul nouvel essai, jamais de boucle."""
+        with self.lock:
+            j = self._get(jid); jar = security.check_jar(jar, j["url"])
+            if not jar: raise security.Rejected("aucun cookie reçu pour ce site")
+            j["jar_tried"] = True; j["cookies"] = ""
+            store.update(self.spath, {}, lambda s: (s.setdefault(jid, {}).update({"jar": jar}), s)[1], private=True)
+            self._log(j, f"Session du navigateur transmise par l'extension ({len(jar)} cookies, ce site uniquement)")
+        self.resume(jid)
+
     def resume(self, jid, cookies=None):
         """cookies : navigateur[:profil] choisi explicitement par l'utilisateur pour CE téléchargement (consentement) ; None = inchangé."""
         with self.lock:
@@ -335,7 +351,7 @@ class Manager:
         if st["state"] == "done": self._finish(j, st)
         elif st["state"] == "error":
             j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"; self._log(j, "Erreur : " + st["error"])
-            eng.forget(self.handles.pop(jid, "")); self._drop_secrets(jid)
+            eng.forget(self.handles.pop(jid, ""))      # secrets conservés : une reprise (nouvelle session, nouvel essai) en a besoin ; retirés à la fin, à l'annulation ou à la suppression
         elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
 
     def _finish(self, j, st, already=False):

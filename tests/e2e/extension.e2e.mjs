@@ -54,6 +54,11 @@ try {
   await ctx.addCookies([{ name: "SID", value: "PAGESESSION", url: cfg.videoPage }]);
   out.steps.page_send = await sw.evaluate((u) => sendPage(u), { url: cfg.videoPage, title: "Ma vidéo de test - YouTube" });
   for (let i = 0; i < 120; i++) { out.page_state = await native({ cmd: "state" }); const j = (out.page_state.jobs || []).find((x) => x.url === cfg.videoPage); if (j && ["done", "error"].includes(j.status)) { out.steps.page_job = j; break; } await sleep(250); }
+  // 7) lien collé dans l'application (sans extension) : refus 403 -> l'hôte prévient l'extension -> session transmise automatiquement -> tâche reprise
+  await ctx.addCookies([{ name: "SID", value: "GATE", url: cfg.gatedPage }]);
+  const ga = await native({ cmd: "add", url: cfg.gatedPage, mode: "video" });
+  for (let i = 0; i < 240; i++) { out.gated_state = await native({ cmd: "state" }); const j = (out.gated_state.jobs || []).find((x) => x.url === cfg.gatedPage); if (j) { if (!out.steps.gated_first && j.status === "error") out.steps.gated_first = "error"; if (j.status === "done") { out.steps.gated_job = j; break; } } await sleep(250); }
+  if (!out.steps.gated_first) out.steps.gated_first = "queued";
   const want = ["m1.bin", "m2.bin", "cookie.bin"];
   for (let i = 0; i < 80; i++) { out.final = await native({ cmd: "state" }); const J = out.final.jobs || []; if (want.every((w) => J.some((j) => j.url.endsWith(w) && ["done", "error"].includes(j.status)))) break; await sleep(250); }       // attente par interrogation : les trois téléchargements sont terminés (la requête avec cookie a donc eu lieu)
 } catch (e) { out.error = String(e && e.stack || e); }

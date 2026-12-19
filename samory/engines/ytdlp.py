@@ -37,6 +37,7 @@ def _env():
 
 
 MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Sans fermer le navigateur : connectez-vous dans le navigateur, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo » (autorisation du site demandée une fois)."
+MSG_DENIED = "La plateforme demande une connexion (accès refusé 401/403). Sans fermer le navigateur : connectez-vous dans le navigateur, puis autorisez le site dans l'extension SAMORY (bandeau « Session requise »)."
 _COOKIES = "Impossible de lire la session du navigateur choisi"
 MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
 MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
@@ -46,7 +47,7 @@ MSG_COOKIES_PROFILE = _COOKIES + " : profil ou navigateur introuvable. Choisisse
 
 def classify(msg: str) -> str:
     """Famille d'erreur pour l'interface : « auth » (connexion requise) ou « cookies » (lecture de la session impossible)."""
-    return "cookies" if (msg or "").startswith(_COOKIES) else "auth" if (msg or "").startswith(MSG_AUTH[:40]) else ""
+    return "cookies" if (msg or "").startswith(_COOKIES) else "auth" if (msg or "").startswith((MSG_AUTH[:40], MSG_DENIED[:40])) else ""
 
 
 def hint(msg: str, cmd=None, deno=None) -> str:
@@ -62,6 +63,8 @@ def hint(msg: str, cmd=None, deno=None) -> str:
         return MSG_AUTH
     if "cookie" in m and ("cookies-from-browser" in m or "from browser" in m or "extracting cookies" in m):
         return MSG_COOKIES
+    if "http error 401" in m or "http error 403" in m:
+        return MSG_DENIED
     if "requested format is not available" in m or "no video formats" in m:
         return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
     if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."

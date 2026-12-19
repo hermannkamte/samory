@@ -50,3 +50,25 @@ def test_without_session_fails_but_keeps_page_title_not_watch(fake):
     j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] == "error" and v, 30)
     assert j["title"] == "Ma vidéo – page" and j["err_kind"] == "auth" and "extension SAMORY" in j["error"]      # plus de « watch »
     with pytest.raises(security.Rejected): m.add(URL, mode="video", jar=[{"domain": ".evil.com", "name": "a", "value": "b"}])
+
+
+def test_pending_sessions_then_attach_once(fake):
+    m = fake; jid = m.add(URL, mode="video", title="Vidéo")["id"]
+    wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == jid)["status"] == "error", 30)
+    assert [p["id"] for p in m.sessions_pending()] == [jid]
+    m.attach_session(jid, JAR)
+    j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] == "done" and v, 30)
+    assert j["title"] == "Ma vidéo" and m.sessions_pending() == []
+    j2 = m.add("https://www.youtube.com/watch?v=zzz", mode="video")["id"]
+    wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == j2)["status"] == "error", 30)
+    bad = [{**JAR[0], "value": "faux"}]
+    m.attach_session(j2, bad)
+    wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == j2)["status"] == "error", 30)
+    import time; time.sleep(1.5)
+    assert m.sessions_pending() == []                      # un seul nouvel essai : pas de boucle
+    with pytest.raises(security.Rejected): m.attach_session(j2, [])
+
+
+def test_host_commands_validate():
+    from samory import host
+    assert host.handle({"cmd": "job_session", "job": "../x", "jar": []}, client_factory=lambda: object())["ok"] is False

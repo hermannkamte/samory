@@ -20,7 +20,7 @@ let port = null, seq = 0; const pending = new Map();
 function ensurePort() {
   if (port) return port;
   port = api.runtime.connectNative(HOST);
-  port.onMessage.addListener((m) => { const p = pending.get(m.id); if (p) { pending.delete(m.id); p.res(m); } });
+  port.onMessage.addListener((m) => { if (m.event === "sessions") { serveSessions(m.items); return; } const p = pending.get(m.id); if (p) { pending.delete(m.id); p.res(m); } });
   port.onDisconnect.addListener((p) => {
     const err = (p && p.error && p.error.message) || (api.runtime.lastError && api.runtime.lastError.message) || "hôte natif déconnecté";
     port = null; for (const [, p] of pending) p.res({ ok: false, error: err }); pending.clear();
@@ -51,6 +51,18 @@ async function pageJar(url) {
     const c = await api.cookies.getAll({ domain: root });
     return c.slice(0, 400).map((x) => ({ domain: x.domain, path: x.path, secure: !!x.secure, http: !!x.httpOnly, exp: Math.floor(x.expirationDate || 0), name: x.name, value: x.value }));
   } catch { return []; }
+}
+// Tâches lancées depuis l'application (lien collé) qui attendent la session du site : si le site est déjà autorisé, la session est envoyée automatiquement ;
+// sinon la popup propose « Autoriser et relancer » (un clic, une fois par site).
+async function serveSessions(items) {
+  const need = [];
+  for (const it of (items || []).slice(0, 10)) {
+    const jar = await pageJar(it.url);
+    if (jar.length) { const r = await native({ cmd: "job_session", job: it.id, jar }); if (r.ok) { badge("✓", "#1D7A4C"); continue; } }
+    need.push({ id: it.id, url: it.url, host: hostOf(it.url) });
+  }
+  try { await sess().set({ need }); api.action.setBadgeText({ text: need.length ? "!" : "" }); api.action.setBadgeBackgroundColor({ color: "#B7791F" }); } catch {}
+  return { need };
 }
 const cleanTitle = (s) => String(s || "").replace(/^\(\d+\)\s*/, "").replace(/\s+[-–|]\s+(YouTube|Vimeo|Dailymotion)\s*$/i, "").trim().slice(0, 150);
 async function sendPage(tab) {
@@ -172,7 +184,7 @@ async function onMenu(i, tab) {
   if (i.menuItemId === "sel" && tab) { const l = await pageLinks(tab.id, true); if (l.length) send(l.map((x) => x.url), { referer: tab.url }); }
 }
 api.contextMenus.onClicked.addListener(onMenu);
-Object.assign(globalThis, { native, send, sendPage, pageJar, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
+Object.assign(globalThis, { native, send, sendPage, pageJar, serveSessions, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
 
 async function pageLinks(tabId, selectionOnly) {
   const [r] = await api.scripting.executeScript({ target: { tabId }, args: [!!selectionOnly], func: (sel) => {
@@ -193,6 +205,7 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
       case "native": return native(m.msg);
       case "send": return send(m.urls, m);
       case "page": return sendPage(m.tab);
+      case "need": { const r = await native({ cmd: "sessions_pending" }); return serveSessions(r.ok ? r.items : []); }
       case "detected": return { items: [...(detected.get(m.tabId) || new Map()).values()] };
       case "links": return { items: await pageLinks(m.tabId, false) };
       case "arm": arm(); return { ok: true };
@@ -204,3 +217,5 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
   })().then(reply, (e) => reply({ ok: false, error: String(e.message || e) }));
   return true;
 });
+
+api.runtime.onStartup.addListener(() => { try { ensurePort(); } catch {} });          // port natif ouvert : l'application peut demander une session sans que la popup soit ouverte

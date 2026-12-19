@@ -147,6 +147,7 @@ class Service:
             security.check_url(q.get("url", ""))
             d = sources.route(q["url"], proxy=m.cfg.get("proxy", "")); p = d.get("probe") or sources.probe_head(d["url"], proxy=m.cfg.get("proxy", ""))
             return {"decision": {k: v for k, v in d.items() if k != "probe"}, "size": (p or {}).get("size"), "name": (p or {}).get("name"), "ranges": (p or {}).get("ranges")}
+        if path == "/api/sessions_pending": return {"items": m.sessions_pending()}
         if path == "/api/add" and method == "POST":
             return m.add(b.get("url", ""), b.get("mode", "auto"), b.get("dest_sub"), b.get("priority", 0), b.get("start_at"),
                          b.get("headers"), b.get("auth"), b.get("filename"), b.get("checksum"), bool(b.get("force")), engine=b.get("engine"),
@@ -163,6 +164,7 @@ class Service:
             elif act == "schedule": m.schedule(jid, b.get("start_at"))
             elif act == "remove": m.remove(jid, bool(b.get("delete_file")))
             elif act == "open": open_path(m.target(jid, b.get("what", "file")), reveal=b.get("what") == "reveal")
+            elif act == "session": m.attach_session(jid, b.get("jar"))
             elif act == "resume":
                 try: m.resume(jid, b.get("cookies") if "cookies" in b else None)
                 except ValueError as ex: raise security.Rejected(str(ex))
