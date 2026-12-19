@@ -21,6 +21,7 @@ def test_chromium_extension_end_to_end(origin, home, tmp_path):
     big = os.urandom(3 * 1024 * 1024)
     origin.add("/dl/report.bin", big); origin.add("/dl/other.bin", big[:2_000_000]); origin.add("/dl/m1.bin", big[:1_500_000]); origin.add("/dl/m2.bin", big[:1_600_000])
     origin.add("/dl/cookie.bin", big[:1_200_000])
+    origin.rate["/dl/report.bin"] = origin.rate["/dl/other.bin"] = 700_000     # débit réaliste : un téléchargement navigateur ne finit pas avant la décision de l'extension
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=20:size=640x480:rate=25", "-c:v", "libx264", "-b:v", "2M", "-movflags", "+faststart", str(tmp_path / "clip.mp4")], check=True)
     origin.files["/v/clip.mp4"] = (tmp_path / "clip.mp4").read_bytes()
     origin.add("/page.html", b'<html><body><a id="dl1" href="/dl/report.bin" download>r</a> <a id="dl2" href="/dl/other.bin" download>o</a> <a href="/dl/m1.bin">m1</a> <a href="/dl/m2.bin">m2</a></body></html>')

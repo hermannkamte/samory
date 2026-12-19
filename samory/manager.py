@@ -141,7 +141,7 @@ class Manager:
             self.jobs[j["id"]] = j
             self._log(j, "Ajouté — " + d["reason"])
             if headers or auth:
-                store.update(self.spath, {}, lambda s: s.update({j["id"]: {"headers": headers, "auth": auth or {}}}), private=True)
+                store.update(self.spath, {}, lambda s: (s.update({j["id"]: {"headers": headers, "auth": auth or {}}}), s)[1], private=True)
             self.dirty = True
             self._persist(force=True)
             return self.view(j)
@@ -232,7 +232,7 @@ class Manager:
     def set_queue_paused(self, v: bool): self.queue_paused = bool(v)
 
     def _drop_secrets(self, jid):
-        store.update(self.spath, {}, lambda s: s.pop(jid, None), private=True)
+        store.update(self.spath, {}, lambda s: (s.pop(jid, None), s)[1], private=True)      # retourner le dictionnaire entier : retourner la valeur retirée remplaçait TOUT le fichier (secrets des autres téléchargements perdus)
 
     # ── boucle ──────────────────────────────────────────────────────────
     def _loop(self):

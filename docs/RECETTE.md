@@ -33,10 +33,13 @@ Réglages de l'extension : mode « Demander » (défaut). Vérifier dans le gest
 - [ ] Navigation sur 3 sites variés (images, scripts, polices, iframes) : **aucune** fenêtre de confirmation, aucune entrée dans SAMORY, aucun téléchargement.
 - [ ] Lecture d'une vidéo (YouTube autorisé, site de streaming) : aucune prise en charge automatique ; la pastille « Détecté » n'apparaît que si la détection est activée.
 - [ ] Clic sur un lien PDF, ZIP, EXE, image (téléchargement volontaire) : la fenêtre « Télécharger avec Samory / avec le navigateur / Annuler » s'ouvre ; *Samory* → une seule entrée dans la file, rien dans les téléchargements du navigateur.
-- [ ] *Télécharger avec le navigateur* → le navigateur télécharge, SAMORY n'a rien. *Annuler* ou fermer la fenêtre → rien nulle part.
+- [ ] *Télécharger avec le navigateur* ou **fermer la fenêtre** → le navigateur télécharge, SAMORY n'a rien. *Annuler* (seul bouton qui abandonne) → rien nulle part.
 - [ ] Même lien deux fois : la fenêtre signale « Déjà dans la file » / « Déjà téléchargé » ; aucun second téléchargement.
 - [ ] Menu de l'icône : « Désactiver l'interception » → pastille OFF et le navigateur télécharge seul, immédiatement ; réactiver.
 - [ ] Exclusions (popup → Réglages) : par site, par type, types interceptés ; mode « Envoyer directement ».
 - [ ] Menu contextuel (clic droit) : lien, média, page, sélection — prise en charge manuelle même interception désactivée.
+- [ ] SAMORY fermé/indisponible : aucune fenêtre, le navigateur télécharge normalement.
+- [ ] Redémarrage du navigateur : réglages conservés, menu contextuel présent, pastille OFF si désactivé.
+- [ ] Cohérence graphique : popup, réglages, fenêtre de confirmation en Clair/Sombre/Auto comparés à l'application (captures de référence : `docs/screenshots/ext-*.png`, Chromium seulement).
 - [ ] Consommation : pendant la navigation et la lecture, aucune connexion de `aria2`/`yt-dlp` (moniteur de ressources).
 Prouvé automatiquement (Chromium Linux réel, origine locale) par `tests/test_extension_behaviour.py` ; **non prouvé** : Chrome/Edge/Firefox sous Windows.

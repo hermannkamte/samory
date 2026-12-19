@@ -1,4 +1,4 @@
-# SAMORY v4.0.1-rc.4 (en préparation — NON publiée, NON validée)
+# SAMORY v4.0.1-rc.4 (pré-version pour la recette réelle — NON validée, NON finale)
 
 Installez `SAMORY-Setup-x64.exe` (sans droits administrateur, sans Python, sans terminal) : aria2, yt-dlp et FFmpeg sont inclus. Raccourcis bureau et menu Démarrer créés ; double-clic sur SAMORY puis collez une URL.
 `SAMORY-Portable-x64.zip` : dézippez et lancez `Samory.exe` (données dans `data/`).
@@ -50,3 +50,11 @@ Migration automatique depuis la v3 (fichiers d'origine conservés). Limites conn
 - Maintenant : types usuels par défaut (modifiable), exclusions par site/type/MIME, fenêtre de confirmation (Samory / navigateur / annuler), mode « envoyer directement », interrupteur immédiat (menu de l'icône, pastille OFF), détection des doublons (file + historique), téléchargement mis en pause pendant la décision (jamais deux copies), détection de flux limitée aux requêtes média/XHR.
 - Compatibilité Firefox : appels « promesse » (le rappel `chrome.*` est refusé par `browser.*`), erreur de déconnexion de l'hôte natif lue via `port.error`.
 - Permissions inchangées (nativeMessaging, downloads, contextMenus, storage, activeTab, scripting ; webRequest, cookies et hôtes en option, accordés par l'utilisateur).
+
+## RC.4 (final) — cohérence, robustesse, chaîne de publication
+- **Comportement** : interception avec confirmation par défaut ; *fermer* la fenêtre rend la main au navigateur (seul « Annuler » abandonne) ; SAMORY indisponible → aucune fenêtre, le navigateur télécharge normalement (en mode direct, le téléchargement n'est annulé qu'après acceptation par SAMORY) ; détection des flux désactivée par défaut (permission optionnelle).
+- **Permissions** : revues, inchangées et minimales (nativeMessaging, downloads, contextMenus, storage, activeTab, scripting ; webRequest, cookies et hôtes en option, jamais accordés d'office).
+- **Design** : l'extension reprend les jetons du design D (générés depuis `samory/web/app.css`), le logo HKA, les boutons/pastilles/onglets de l'application, thèmes Clair/Sombre/Auto, FR/EN. Captures : `docs/screenshots/ext-*.png`.
+- **Tests** : sondages d'attente au lieu de délais fixes (les conditions restent strictes) ; recette Chromium réelle étendue (redémarrage, menu, SAMORY indisponible).
+- **CI/publication séparées** : `ci.yml` (Linux) et `build-windows.yml` (CI Windows, ne publie jamais) ; `release.yml` manuel/balise, ne remplace jamais une release existante.
+- **Mise à jour légère** : `SAMORY-App-x64.zip` = application + extensions, sans moteurs (les moteurs inchangés ne sont pas retéléchargés).

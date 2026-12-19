@@ -4,10 +4,39 @@
   "version": "4.0.1",
   "description": "Envoie vos téléchargements, flux et médias à l'application locale Samory (aria2 · yt-dlp · FFmpeg).",
   "minimum_chrome_version": "110",
-  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
-  "action": { "default_popup": "popup.html", "default_title": "Samory", "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" } },
-  "background": { "service_worker": "background.js" },
-  "permissions": ["nativeMessaging", "downloads", "contextMenus", "storage", "activeTab", "scripting"],
-  "optional_permissions": ["webRequest", "cookies"],
-  "optional_host_permissions": ["<all_urls>"]
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Samory",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "downloads",
+    "contextMenus",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "optional_permissions": [
+    "webRequest",
+    "cookies"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ]
 }

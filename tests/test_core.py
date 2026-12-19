@@ -180,3 +180,15 @@ def test_router_media_without_ytdlp_module_and_explicit_mode(monkeypatch):
     assert sources.route("https://exemple.org/page", probe=False, mode="video")["engine"] == "ytdlp"
     assert sources.route("https://exemple.org/a.zip", probe=False)["engine"] == "aria2"
     assert sources.route("magnet:?xt=urn:btih:abc", probe=False, mode="video")["engine"] == "aria2"
+
+
+def test_removing_one_job_secret_keeps_the_others(mgr, origin):
+    """Régression : retirer le secret d'un téléchargement ne doit pas effacer ceux des autres (en-têtes/identifiants perdus au hasard)."""
+    import json, os
+    from samory import paths
+    for n in ("/dl/s1.bin", "/dl/s2.bin"): origin.add(n, os.urandom(400_000)); origin.rate[n] = 50_000
+    mgr.queue_paused = True
+    a = mgr.add(origin.url("/dl/s1.bin"), headers={"Cookie": "sid=A"})["id"]; b = mgr.add(origin.url("/dl/s2.bin"), headers={"Cookie": "sid=B"})["id"]
+    sp = paths.file("secrets.json"); assert set(json.loads(sp.read_text())) >= {a, b}
+    mgr._drop_secrets(a)
+    left = json.loads(sp.read_text()); assert b in left and a not in left and left[b]["headers"]["Cookie"] == "sid=B"

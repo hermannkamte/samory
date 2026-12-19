@@ -1,89 +1,34 @@
 name: release
+# PUBLICATION — jamais automatique sur un push de branche. Déclenchement manuel (Actions → release → Run workflow) ou balise v*.
+# Une version candidate (« -rc ») est publiée en PRÉ-VERSION ; une version finale exige RELEASE_APPROVED = version (accord explicite de Hermann Kamté).
+# Une release existante n'est JAMAIS écrasée : le workflow échoue.
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
-    branches: [main, claude/samory-fix-ytdlp]
-  workflow_dispatch:
 permissions:
   contents: write
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 40
+  build:
+    uses: ./.github/workflows/build-windows.yml
+    permissions:
+      contents: read
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install pyinstaller pytest
-      - run: python extension/build.py
-      - run: python packaging/fetch_engines.py packaging/engines
-      - run: python packaging/make_components.py packaging/engines release
-      - run: python packaging/make_sbom.py release/SBOM.cdx.json packaging/engines
-      - run: pyinstaller --noconfirm --distpath dist --workpath build packaging/samory.spec
-      - name: Assemble (moteurs, ressources)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist/Samory/bin | Out-Null
-          Copy-Item packaging/engines/* dist/Samory/bin/ -Recurse
-          New-Item -ItemType Directory -Force dist/Samory/assets | Out-Null
-          Copy-Item assets/* dist/Samory/assets/ -Recurse
-          New-Item -ItemType Directory -Force dist/Samory/legal | Out-Null
-          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES, PRIVACY.md, TERMS_OF_USE.md, SECURITY.md, COMPLIANCE.md dist/Samory/legal/
-          Copy-Item release/SBOM.cdx.json dist/Samory/legal/
-          Copy-Item assets/icon128.png, assets/samory.ico dist/Samory/assets/ -Force
-      - name: Smoke exe (console)
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          ./dist/Samory/samory-host.exe version
-          ./dist/Samory/samory-host.exe install-host
-          ./dist/Samory/samory-host.exe uninstall-host
-      - name: Installateur
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/samory.iss
-      - name: Portable + extensions
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force pt/Samory | Out-Null
-          Copy-Item dist/Samory/* pt/Samory -Recurse
-          New-Item -ItemType Directory -Force pt/Samory/extension | Out-Null
-          Copy-Item extension/dist/chromium, extension/dist/firefox pt/Samory/extension -Recurse
-          "" | Out-File pt/Samory/portable.flag
-          # Mise à jour légère : application seule (sans moteurs) — les moteurs sont des archives séparées
-          New-Item -ItemType Directory -Force app/Samory | Out-Null
-          Copy-Item dist/Samory/* app/Samory -Recurse; Remove-Item app/Samory/bin -Recurse -Force
-          Compress-Archive -Path app/Samory/* -DestinationPath release/SAMORY-App-x64.zip
-          Compress-Archive -Path pt/Samory -DestinationPath release/SAMORY-Portable-x64.zip
-          Copy-Item extension/dist/*.zip release/
-      - name: Test E2E Windows (installation réelle)
-        timeout-minutes: 15
-        run: python -u packaging/win_e2e.py
-      - name: Sommes SHA-256
-        shell: pwsh
-        run: |
-          cd release
-          Get-ChildItem -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii SHA256SUMS.txt
-          Get-Content SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: release
-          path: |
-            release/*
-            win-shots/*
-            setup.log
-            packaging/engines/engines.json
-      - name: GitHub Release (si absente ET validée)
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/samory-fix-ytdlp' || startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: art }
+      - name: Publier (pré-version ou version validée)
         shell: bash
         run: |
-          # Garde-fou : une version FINALE n'est publiée que si RELEASE_APPROVED (validation de Hermann Kamté) la nomme.
-          # Une version candidate (« -rc ») est publiée en PRÉ-VERSION, jamais comme dernière version.
-          VER="$(python -c 'import samory;print(samory.__version__)')"; PRE=""
-          case "$VER" in *-rc*) PRE="--prerelease";; *) if [ "$(cat RELEASE_APPROVED 2>/dev/null)" != "$VER" ]; then echo "publication non validée : aucune release créée"; exit 0; fi;; esac
-          V="v$(python -c 'import samory;print(samory.__version__)')"
-          if gh release view "$V" >/dev/null 2>&1; then echo "release $V existe déjà"; else
-            gh release create "$V" release/* --target "$GITHUB_SHA" --title "SAMORY $V" $PRE --notes-file docs/RELEASE_NOTES.md; fi
+          VER="$(grep -oP '__version__ = "\K[^"]+' samory/__init__.py)"; V="v$VER"; PRE=""
+          case "$VER" in
+            *-rc*) PRE="--prerelease";;
+            *) [ "$(cat RELEASE_APPROVED 2>/dev/null)" = "$VER" ] || { echo "version finale non validée (RELEASE_APPROVED) : refus"; exit 1; };;
+          esac
+          if gh release view "$V" >/dev/null 2>&1; then echo "la release $V existe déjà : jamais écrasée"; exit 1; fi
+          mkdir -p out && cp art/release/* out/ 2>/dev/null || cp art/* out/
+          gh release create "$V" out/* --target "$GITHUB_SHA" --title "SAMORY $V" $PRE --notes-file docs/RELEASE_NOTES.md
         env: { GH_TOKEN: "${{ github.token }}" }

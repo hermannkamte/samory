@@ -39,10 +39,12 @@ await p.click("button:has-text('Options')"); await p.click(".pop .seg3 button:ha
 await p.selectOption(".pop select >> nth=0", "720"); await p.selectOption(".pop select >> nth=1", "mkv"); await p.click(".pop button:has-text('OK')");
 await p.fill("input[aria-label=Adresse]", vurl); await p.click("button.primary:has-text('Télécharger')"); await p.waitForTimeout(1500);
 const j = (await api("/api/state")).jobs.find(x => x.url === vurl); ok("ajout : mode vidéo, 720p, mkv transmis au moteur", j && j.mode === "video" && j.quality === 720 && j.fmt === "mkv" && j.engine === "ytdlp");
-// pause / reprise via la barre d'outils
+// pause / reprise via la barre d'outils (attente par interrogation, jusqu'à 20 s : la condition reste stricte, seul le délai fixe de 1,8 s — sensible à la charge — disparaît)
+const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await p.waitForTimeout(250); } return false; };
+const jobOf = async (id) => (await api("/api/state")).jobs.find(x => x.id === id);
 const first = (await api("/api/state")).jobs.find(x => ["active", "starting"].includes(x.status));
-if (first) { await p.click(`tr[data-id="${first.id}"] td.name`); await p.click(".tb:has-text('Pause')"); await p.waitForTimeout(1800); ok("pause", (await api("/api/state")).jobs.find(x => x.id === first.id).status === "paused");
-  await p.click(".tb:has-text('Reprendre')"); await p.waitForTimeout(1800); const rs = (await api("/api/state")).jobs.find(x => x.id === first.id); ok("reprise " + rs.status + " " + rs.reason + " " + rs.error, ["active", "starting", "queued", "done"].includes(rs.status)); }
+if (first) { await p.click(`tr[data-id="${first.id}"] td.name`); await p.click(".tb:has-text('Pause')"); ok("pause", await until(async () => (await jobOf(first.id)).status === "paused"));
+  await p.click(".tb:has-text('Reprendre')"); await until(async () => (await jobOf(first.id)).status !== "paused"); const rs = await jobOf(first.id); ok("reprise " + rs.status + " " + rs.reason + " " + rs.error, ["active", "starting", "queued", "done"].includes(rs.status)); }
 // vues
 for (const [nav, txt] of [["Historique", "Historique"], ["Réseau", "Consommation"], ["Moteurs", "aria2"], ["Réglages", "Langue"], ["Extension", "Hôte natif"]]) { await p.click(`.nav:not(.cats) button:has-text('${nav}')`); await p.waitForTimeout(400); ok("vue " + nav, (await p.textContent(".page")).includes(txt)); }
 await p.click(".nav:not(.cats) button:has-text('Téléchargements')");

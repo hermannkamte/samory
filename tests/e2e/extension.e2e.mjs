@@ -20,11 +20,15 @@ try {
   // 1) interception d'un téléchargement navigateur → file Samory
   await page.goto(cfg.pageUrl);
   await page.click("#dl1");
-  for (let i = 0; i < 40; i++) { const s = await native({ cmd: "state" }); if (s.jobs && s.jobs.some((j) => j.url.endsWith("/dl/report.bin"))) { out.steps.intercept = s.jobs.find((j) => j.url.endsWith("/dl/report.bin")); break; } await sleep(500); }
+  let last = null;
+  for (let i = 0; i < 40; i++) { last = await native({ cmd: "state" }); if (last.jobs && last.jobs.some((j) => j.url.endsWith("/dl/report.bin"))) { out.steps.intercept = last.jobs.find((j) => j.url.endsWith("/dl/report.bin")); break; } await sleep(500); }
+  if (!out.steps.intercept) out.steps.intercept_miss = last;   // diagnostic : état réel si l'interception n'a rien produit
 
   // 2) détection d'un flux vidéo (webRequest accordé dans la variante de test)
-  const vp = await ctx.newPage(); await vp.goto(cfg.videoPage); await sleep(2500);
-  out.steps.detected = await sw.evaluate(() => [...detected.values()].flatMap((m) => [...m.values()]).map((x) => ({ url: x.url, type: x.type, manifest: x.manifest })));
+  const vp = await ctx.newPage(); await vp.goto(cfg.videoPage);
+  const det = () => sw.evaluate(() => [...detected.values()].flatMap((m) => [...m.values()]).map((x) => ({ url: x.url, type: x.type, manifest: x.manifest })));
+  for (let i = 0; i < 60 && !(await det()).some((x) => x.url.endsWith("clip.mp4")); i++) await sleep(250);       // attente par interrogation (15 s max), condition inchangée
+  out.steps.detected = await det();
 
   // 3) popup : liens de la page, sélection multiple, envoi
   const pop = await ctx.newPage(); await pop.goto(`chrome-extension://${extId}/popup.html`);
@@ -39,15 +43,15 @@ try {
   await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [h], cookieSites: [] } }), new URL(cfg.pageUrl).hostname);
   await page.bringToFront();
   const dl = page.waitForEvent("download", { timeout: 10000 }).catch(() => null);
-  await page.click("#dl2"); const d = await dl; out.steps.site_disabled_browser_download = d ? d.suggestedFilename() : null;
+  await page.click("#dl2"); const d = await dl; out.steps.site_disabled_browser_download = d ? d.suggestedFilename() : null; if (d) await d.failure();       // attendre la fin : les réglages ne sont modifiés qu'après le téléchargement du navigateur (sinon course avec le gestionnaire)
   await sw.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [] } }));
 
   // 5) cookies : opt-in par site → en-tête Cookie transmis au serveur d'origine
   await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [h] } }), new URL(cfg.pageUrl).hostname);
   await ctx.addCookies([{ name: "sid", value: "E2ECOOKIE", url: cfg.pageUrl }]);
   out.steps.cookie_send = await sw.evaluate((u) => send([u], {}), cfg.cookieUrl);
-  await sleep(4000);
-  out.final = await native({ cmd: "state" });
+  const want = ["m1.bin", "m2.bin", "cookie.bin"];
+  for (let i = 0; i < 80; i++) { out.final = await native({ cmd: "state" }); const J = out.final.jobs || []; if (want.every((w) => J.some((j) => j.url.endsWith(w) && ["done", "error"].includes(j.status)))) break; await sleep(250); }       // attente par interrogation : les trois téléchargements sont terminés (la requête avec cookie a donc eu lieu)
 } catch (e) { out.error = String(e && e.stack || e); }
 finally { await ctx.close(); }
 console.log("E2E_RESULT " + JSON.stringify(out));

@@ -1,19 +1,20 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="confirm.css"><title>Samory — télécharger ?</title></head>
-<body>
-<header><img src="hka.svg" alt="HKA" width="26" height="18"><span>SAMORY</span></header>
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="ui.css"><title>Samory</title></head>
+<body class="confirm">
+<header><div class="brand"><img src="hka.svg" alt="HKA" width="24" height="17"><span>SAMORY</span></div></header>
 <main>
+  <p class="eyebrow" data-t="cTitle"></p>
   <h1 id="name">…</h1>
   <p class="meta"><span id="host"></span> · <span id="size"></span></p>
-  <p id="dup" class="warn" hidden></p>
-  <p id="off" class="warn" hidden>L'application Samory ne répond pas : le navigateur peut télécharger lui-même.</p>
-  <label class="chk"><input type="checkbox" id="r-site"> Ne plus intercepter les téléchargements de <b id="r-host"></b></label>
-  <label class="chk"><input type="checkbox" id="r-ext"> Ne plus intercepter les fichiers <b id="r-ext-n"></b></label>
+  <p id="dup" class="note-box" hidden></p>
+  <label class="chk"><input type="checkbox" id="r-site"> <span><span data-t="cNeverSite"></span> <b id="r-host"></b></span></label>
+  <label class="chk"><input type="checkbox" id="r-ext"> <span><span data-t="cNeverExt"></span> <b id="r-ext-n"></b></span></label>
+  <p class="hint" data-t="closeNote"></p>
 </main>
 <footer>
-  <button id="b-cancel">Annuler</button>
-  <button id="b-browser">Télécharger avec le navigateur</button>
-  <button id="b-go" class="primary">Télécharger avec Samory</button>
+  <button id="b-cancel" class="btn" data-t="cCancel"></button>
+  <button id="b-browser" class="btn" data-t="cBrowser"></button>
+  <button id="b-go" class="btn primary" data-t="cGo"></button>
 </footer>
 <script src="confirm.js" type="module"></script></body></html>

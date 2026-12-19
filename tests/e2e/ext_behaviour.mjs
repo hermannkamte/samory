@@ -5,10 +5,11 @@ const { chromium } = require("playwright");
 const cfg = JSON.parse(process.argv[2]);
 const out = { steps: {} };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ctx = await chromium.launchPersistentContext(cfg.userDataDir, {
+const launch = (dir) => chromium.launchPersistentContext(dir, {
   headless: false, acceptDownloads: true, downloadsPath: cfg.browserDownloads,
   args: [`--disable-extensions-except=${cfg.extDir}`, `--load-extension=${cfg.extDir}`, "--no-sandbox"],
 });
+const ctx = await launch(cfg.userDataDir);
 const bdl = [];                                   // téléchargements réellement terminés/commencés par le NAVIGATEUR
 ctx.on("page", (p) => p.on("download", async (d) => { const f = await d.failure().catch(() => "x"); if (!f) bdl.push(d.suggestedFilename()); }));      // gardé = terminé sans échec (un téléchargement annulé par l'extension n'est pas « gardé »)
 const kept = async (name, ms = 9000) => { for (let i = 0; i < ms / 200 && !bdl.includes(name); i++) await sleep(200); return bdl.includes(name) ? name : null; };
@@ -65,8 +66,9 @@ try {
   // F) annulation (bouton) et fermeture de la fenêtre : rien n'est téléchargé nulle part
   const nb = bdl.length; const j1 = (await jobs()).length;
   const wf = await confirmFor(() => page.click("#exe2")); if (wf) await wf.click("#b-cancel"); await sleep(2500);
-  const wg = await confirmFor(() => page.click("#png2")); if (wg) await wg.close(); await sleep(2500);
   out.steps.F_cancel = { browser_added: bdl.length - nb, jobs_added: (await jobs()).length - j1 };
+  const wg = await confirmFor(() => page.click("#png2")); if (wg) await wg.close();
+  out.steps.F_close = { browser_download: await kept("photo2.png"), jobs_added: (await jobs()).length - j1 };
 
   // G) téléchargement automatique par un site (drive-by) : jamais silencieux, annulable
   const wh = await confirmFor(() => page.goto(cfg.driveby).catch(() => {}));
@@ -99,6 +101,37 @@ try {
   out.steps.J_auto = { dialog: !!wj, queued: (await jobs()).includes("extra.zip") };
   await sleep(2000); out.final = await native({ cmd: "state" });
   out.browser_total = [...bdl];
+  // K) persistance : préférences + menu contextuel après redémarrage du navigateur
+  await setCfg({ intercept: false, mode: "auto", theme: "dark", exclExts: "iso" }); await sleep(500);
+  await ctx.close();
+  const ctx2 = await launch(cfg.userDataDir);
+  try {
+    const sw2 = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent("serviceworker", { timeout: 20000 }));
+    await sleep(800);
+    const st = await sw2.evaluate(async () => ({ cfg: (await chrome.storage.local.get("cfg")).cfg, badge: await new Promise((r) => chrome.action.getBadgeText({}, r)),
+      menus: await Promise.all(["link", "media", "page", "sel", "toggle"].map((id) => new Promise((r) => chrome.contextMenus.update(id, {}, () => r(!chrome.runtime.lastError))))) }));
+    out.steps.K_restart = { intercept: st.cfg.intercept, mode: st.cfg.mode, theme: st.cfg.theme, exclExts: st.cfg.exclExts, badge: st.badge, menus: st.menus };
+    // menu contextuel : le gestionnaire réel envoie le lien à SAMORY même interception désactivée
+    await sw2.evaluate((u) => onMenu({ menuItemId: "link", linkUrl: u }, { url: "http://x/" }), cfg.menuUrl);
+    for (let i = 0; i < 30; i++) { const s2 = await sw2.evaluate(() => native({ cmd: "state" })); if ((s2.jobs || []).some((j) => j.url.endsWith("/dl/menu.zip"))) { out.steps.K_menu = true; break; } await sleep(300); }
+    // interrupteur du menu
+    await sw2.evaluate(() => onMenu({ menuItemId: "toggle" }, null)); await sleep(500);
+    out.steps.K_toggle = await sw2.evaluate(async () => ({ intercept: (await chrome.storage.local.get("cfg")).cfg.intercept, badge: await new Promise((r) => chrome.action.getBadgeText({}, r)) }));
+  } finally { await ctx2.close(); }
+  // L) SAMORY indisponible (hôte natif non installé dans ce profil) : aucune fenêtre, le navigateur télécharge normalement
+  const ctx3 = await launch(cfg.noHostDir);
+  try {
+    const sw3 = ctx3.serviceWorkers()[0] || (await ctx3.waitForEvent("serviceworker", { timeout: 20000 }));
+    const kept3 = []; ctx3.on("page", (p) => p.on("download", async (d) => { if (!(await d.failure().catch(() => "x"))) kept3.push(d.suggestedFilename()); }));
+    await sw3.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, mode: "ask", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html", disabledSites: [], cookieSites: [] } }));
+    const pg = await ctx3.newPage(); await pg.goto(cfg.site);
+    const w3 = ctx3.waitForEvent("page", { predicate: (p) => p.url().includes("confirm.html"), timeout: 6000 }).catch(() => null);
+    await pg.click("#zip"); for (let i = 0; i < 40 && !kept3.includes("pack.zip"); i++) await sleep(300);
+    out.steps.L_unavailable = { dialog: !!(await w3), browser_download: kept3.includes("pack.zip") ? "pack.zip" : null };
+    await sw3.evaluate(() => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html", disabledSites: [], cookieSites: [] } }));
+    await pg.click("#zip2"); for (let i = 0; i < 40 && !kept3.includes("pack2.zip"); i++) await sleep(300);
+    out.steps.L_unavailable_auto = { browser_download: kept3.includes("pack2.zip") ? "pack2.zip" : null };
+  } finally { await ctx3.close(); }
 } catch (e) { out.error = String(e && e.stack || e); }
-finally { await ctx.close(); }
+finally { await ctx.close().catch(() => {}); }
 console.log("E2E_RESULT " + JSON.stringify(out));

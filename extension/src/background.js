@@ -1,16 +1,18 @@
 // Samory — arrière-plan commun Chromium (service worker) / Firefox (event page).
 // Rôles : pont vers l'application locale (messagerie native), interception des téléchargements, détection des médias, menus contextuels.
+import { D, lang } from "./ui.js";
 const api = globalThis.browser ?? globalThis.chrome;
 const HOST = "com.hka.samory";
 const MEDIA_RE = /\.(m3u8|mpd|mp4|webm|mkv|mp3|m4a|aac|ogg|opus|flac|wav|ts|m4s)(\?|#|$)/i;
 const MEDIA_TYPES = /^(video|audio)\/|mpegurl|dash\+xml|x-mpegURL/i;
 const DEFAULT_EXTS = "bin zip rar 7z tar gz tgz bz2 xz iso img dmg exe msi msix apk pkg deb rpm appimage pdf doc docx xls xlsx ppt pptx odt ods epub mobi csv torrent mp3 flac wav m4a aac ogg opus mp4 mkv avi mov webm wmv m4v jpg jpeg png gif webp bmp tif tiff svg heic psd".split(" ");
-const DEFAULTS = { intercept: true, mode: "ask", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html application/xhtml+xml", disabledSites: [], cookieSites: [] };
+const DEFAULTS = { intercept: true, mode: "ask", theme: "auto", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html application/xhtml+xml", disabledSites: [], cookieSites: [] };
 const bypass = new Set();               // téléchargements relancés par le navigateur après échec de l'hôte (évite une boucle)
 const detected = new Map();             // tabId -> Map(url -> {url,type,size,t})
 
 const P = (fn, ...a) => new Promise((res, rej) => { try { const r = fn(...a, (v) => { const e = api.runtime.lastError; e ? rej(new Error(e.message)) : res(v); }); if (r && r.then) r.then(res, rej); } catch (e) { rej(e); } });
 const get = async (k) => ({ ...DEFAULTS, ...((await api.storage.local.get("cfg")).cfg || {}) });
+const tt = (c) => D[lang(c)];
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
 
 // ── pont natif : un port persistant, requêtes corrélées par identifiant ──
@@ -69,11 +71,11 @@ function shouldTake(cfg, item) {
 const sess = () => api.storage.session || api.storage.local;
 const pend = { async all() { return (await sess().get("pend")).pend || {}; }, async set(id, v) { const a = await this.all(); if (v) a[id] = v; else delete a[id]; await sess().set({ pend: a }); } };
 async function handoff(item, force) {
-  try { const [cur] = await api.downloads.search({ id: item.id }); if (cur && cur.state === "complete") { badge("=", "#7C614C"); return { ok: true, duplicate: "déjà téléchargé par le navigateur" }; } } catch {}      // trop rapide pour être mis en pause : on ne le télécharge pas une seconde fois
-  try { await api.downloads.cancel(item.id); } catch {} try { await api.downloads.erase({ id: item.id }); } catch {}
+  try { const [cur] = await api.downloads.search({ id: item.id }); if (cur && cur.state === "complete") { badge("=", "#7C614C"); return { ok: true, duplicate: "déjà téléchargé par le navigateur" }; } } catch {}      // trop rapide pour être mis en pause : jamais téléchargé deux fois
   const r = await send([item.finalUrl || item.url], { referer: item.referrer, filename: (item.filename || "").split(/[\\/]/).pop() || undefined, force });
-  if (!r.ok) { bypass.add(item.url); api.downloads.download({ url: item.url }); }          // repli : application indisponible -> le navigateur télécharge lui-même
-  else if (r.duplicate) badge("=", "#7C614C");                                               // déjà connu de SAMORY : rien n'est retéléchargé
+  if (!r.ok) { try { await api.downloads.resume(item.id); } catch { bypass.add(item.url); api.downloads.download({ url: item.url }); } return r; }     // SAMORY indisponible : le navigateur reprend le téléchargement normalement
+  try { await api.downloads.cancel(item.id); } catch {} try { await api.downloads.erase({ id: item.id }); } catch {}
+  if (r.duplicate) badge("=", "#7C614C");                                                    // déjà connu de SAMORY : rien n'est retéléchargé
   return r;
 }
 api.downloads.onCreated.addListener(async (item) => {
@@ -84,10 +86,11 @@ api.downloads.onCreated.addListener(async (item) => {
     try { await api.downloads.pause(item.id); } catch {}
     const [cur] = await api.downloads.search({ id: item.id }); if (!cur || cur.state === "complete") return;     // déjà terminé : on ne touche à rien (pas de doublon)
     if (cfg.mode === "auto") return void handoff(item, false);
-    const dup = await native({ cmd: "duplicate", url: item.finalUrl || item.url }, 5000);
+    const dup = await native({ cmd: "duplicate", url: item.finalUrl || item.url }, 8000);
+    if (!dup.ok) { try { await api.downloads.resume(item.id); } catch {} badge("!", "#B3232F"); return; }       // SAMORY indisponible : aucune fenêtre, le navigateur reprend
     const info = { id: item.id, url: item.finalUrl || item.url, name: (item.filename || "").split(/[\\/]/).pop() || (() => { try { return decodeURIComponent(new URL(item.url).pathname.split("/").pop()); } catch { return item.url; } })(),
-      host: hostOf(item.url), size: item.fileSize > 0 ? item.fileSize : item.totalBytes > 0 ? item.totalBytes : 0, ext: extOf(item), mime: item.mime || "", referrer: item.referrer || "", dup: dup.ok ? dup.duplicate || "" : "", dupPath: dup.path || "", off: !dup.ok };
-    try { const w = await api.windows.create({ url: api.runtime.getURL("confirm.html?id=" + item.id), type: "popup", width: 500, height: 360, focused: true }); info.win = w.id; }
+      host: hostOf(item.url), size: item.fileSize > 0 ? item.fileSize : item.totalBytes > 0 ? item.totalBytes : 0, ext: extOf(item), mime: item.mime || "", referrer: item.referrer || "", dup: dup.duplicate || "", dupPath: dup.path || "" };
+    try { const w = await api.windows.create({ url: api.runtime.getURL("confirm.html?id=" + item.id), type: "popup", width: 580, height: 400, focused: true }); info.win = w.id; }
     catch { try { await api.downloads.resume(item.id); } catch {} return; }              // pas de fenêtre possible : le navigateur reprend (rien n'est perdu)
     await pend.set(item.id, { ...info, item: { id: item.id, url: item.url, finalUrl: item.finalUrl, referrer: item.referrer, filename: item.filename } });
   } catch (e) { console.warn("samory:onCreated", String(e && e.message || e)); }       // ne jamais bloquer le navigateur
@@ -102,13 +105,13 @@ async function decide(id, action, o = {}) {
   try { await api.downloads.cancel(id); } catch {} try { await api.downloads.erase({ id }); } catch {}                      // annuler
   return { ok: true };
 }
-api.windows.onRemoved.addListener(async (wid) => { for (const [id, p] of Object.entries(await pend.all())) if (p.win === wid) decide(+id, "cancel"); });   // fenêtre fermée sans réponse = annulation
+api.windows.onRemoved.addListener(async (wid) => { for (const [id, p] of Object.entries(await pend.all())) if (p.win === wid) decide(+id, "browser"); });   // fenêtre fermée sans réponse = le navigateur reprend (seul « Annuler » annule)
 
 // interrupteur immédiat (menu de l'icône) et pastille « OFF »
 async function uiState() {
   const c = await get();
-  try { api.action.setBadgeText({ text: c.intercept ? "" : "OFF" }); api.action.setBadgeBackgroundColor({ color: "#6B6B73" }); } catch {}
-  try { api.contextMenus.update("toggle", { title: c.intercept ? "Désactiver l'interception Samory" : "Activer l'interception Samory" }); } catch {}
+  try { api.action.setBadgeText({ text: c.intercept ? "" : "OFF" }); api.action.setBadgeBackgroundColor({ color: "#6C6C72" }); } catch {}
+  try { api.contextMenus.update("toggle", { title: tt(c)[c.intercept ? "mOff" : "mOn"] }); } catch {}
 }
 api.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.cfg) uiState(); });
 uiState();
@@ -134,23 +137,20 @@ function arm() {
 (async () => { try { if (await api.permissions.contains({ permissions: ["webRequest"], origins: ["<all_urls>"] })) arm(); } catch {} })();
 
 // ── menus contextuels ──
-api.runtime.onInstalled.addListener(() => {
-  const m = (id, title, contexts) => api.contextMenus.create({ id, title, contexts });
-  Promise.resolve(api.contextMenus.removeAll()).then(() => {
-    m("link", "Télécharger le lien avec Samory", ["link"]);
-    m("media", "Télécharger ce média avec Samory", ["image", "video", "audio"]);
-    m("page", "Télécharger le média de cette page (yt-dlp)", ["page"]);
-    m("sel", "Télécharger les liens sélectionnés", ["selection"]);
-    m("toggle", "Désactiver l'interception Samory", ["action"]); uiState();
-  });
+api.runtime.onInstalled.addListener(async () => {
+  const t = tt(await get()), m = (id, title, contexts) => api.contextMenus.create({ id, title, contexts });
+  await Promise.resolve(api.contextMenus.removeAll());
+  m("link", t.mLink, ["link"]); m("media", t.mMedia, ["image", "video", "audio"]); m("page", t.mPage, ["page"]); m("sel", t.mSel, ["selection"]); m("toggle", t.mOff, ["action"]); uiState();
 });
-api.contextMenus.onClicked.addListener(async (i, tab) => {
+async function onMenu(i, tab) {
   if (i.menuItemId === "toggle") { const c = await get(); return void api.storage.local.set({ cfg: { ...c, intercept: !c.intercept } }); }
   if (i.menuItemId === "link") return send([i.linkUrl], { referer: tab && tab.url });
   if (i.menuItemId === "media") return send([i.srcUrl], { referer: tab && tab.url });
   if (i.menuItemId === "page") return send([i.pageUrl], { mode: "video" });
   if (i.menuItemId === "sel" && tab) { const l = await pageLinks(tab.id, true); if (l.length) send(l.map((x) => x.url), { referer: tab.url }); }
-});
+}
+api.contextMenus.onClicked.addListener(onMenu);
+Object.assign(globalThis, { native, send, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
 
 async function pageLinks(tabId, selectionOnly) {
   const [r] = await api.scripting.executeScript({ target: { tabId }, args: [!!selectionOnly], func: (sel) => {

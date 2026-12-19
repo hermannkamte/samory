@@ -1,0 +1,81 @@
+name: build-windows
+# CI Windows : construit, installe réellement et teste. NE PUBLIE JAMAIS (la publication est dans release.yml, déclenchée à la main).
+on:
+  push:
+    branches: [main, claude/samory-fix-ytdlp]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pyinstaller pytest
+      - run: python extension/build.py
+      - run: python packaging/fetch_engines.py packaging/engines
+      - run: python packaging/make_components.py packaging/engines release
+      - run: python packaging/make_sbom.py release/SBOM.cdx.json packaging/engines
+      - run: pyinstaller --noconfirm --distpath dist --workpath build packaging/samory.spec
+      - name: Assemble (moteurs, ressources)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Samory/bin | Out-Null
+          Copy-Item packaging/engines/* dist/Samory/bin/ -Recurse
+          New-Item -ItemType Directory -Force dist/Samory/assets | Out-Null
+          Copy-Item assets/* dist/Samory/assets/ -Recurse
+          New-Item -ItemType Directory -Force dist/Samory/legal | Out-Null
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES, PRIVACY.md, TERMS_OF_USE.md, SECURITY.md, COMPLIANCE.md dist/Samory/legal/
+          Copy-Item release/SBOM.cdx.json dist/Samory/legal/
+          Copy-Item assets/icon128.png, assets/samory.ico dist/Samory/assets/ -Force
+      - name: Smoke exe (console)
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          ./dist/Samory/samory-host.exe version
+          ./dist/Samory/samory-host.exe install-host
+          ./dist/Samory/samory-host.exe uninstall-host
+      - name: Installateur
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/samory.iss
+      - name: Portable + extensions
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pt/Samory | Out-Null
+          Copy-Item dist/Samory/* pt/Samory -Recurse
+          New-Item -ItemType Directory -Force pt/Samory/extension | Out-Null
+          Copy-Item extension/dist/chromium, extension/dist/firefox pt/Samory/extension -Recurse
+          "" | Out-File pt/Samory/portable.flag
+          # Mise à jour légère : application seule (sans moteurs) — les moteurs sont des archives séparées
+          New-Item -ItemType Directory -Force app/Samory | Out-Null
+          Copy-Item dist/Samory/* app/Samory -Recurse; Remove-Item app/Samory/bin -Recurse -Force
+          New-Item -ItemType Directory -Force app/Samory/extension | Out-Null
+          Copy-Item extension/dist/chromium, extension/dist/firefox app/Samory/extension -Recurse      # extensions corrigées incluses dans la mise à jour légère
+          Compress-Archive -Path app/Samory/* -DestinationPath release/SAMORY-App-x64.zip
+          Compress-Archive -Path pt/Samory -DestinationPath release/SAMORY-Portable-x64.zip
+          Copy-Item extension/dist/*.zip release/
+      - name: Test E2E Windows (installation réelle)
+        timeout-minutes: 15
+        run: python -u packaging/win_e2e.py
+      - name: Sommes SHA-256
+        shell: pwsh
+        run: |
+          cd release
+          Get-ChildItem -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release
+          path: |
+            release/*
+            win-shots/*
+            setup.log
+            packaging/engines/engines.json
