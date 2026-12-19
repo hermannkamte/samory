@@ -128,7 +128,7 @@ class Service:
             staged = self.upd.state.get("staged") if b.get("apply_app") else None
             update.restart_and_apply(staged)
             threading.Thread(target=lambda: (time.sleep(.3), m.shutdown(), os._exit(0)), daemon=True).start(); return {"ok": True}
-        if path == "/api/diagnostic": return {"text": diagnostic(m, q.get("url", ""))}
+        if path == "/api/diagnostic": return {"text": diagnostic(m, q.get("url", ""), q.get("cookies", ""))}
         if path == "/api/i18n": return i18n.bundle(m.cfg.get("language", "fr"))
         if path == "/api/formats":
             security.check_url(q.get("url", "")); return m.engines["ytdlp"].formats(q["url"], cookies=q.get("cookies", ""))
@@ -188,7 +188,7 @@ def about(m) -> dict:
             "components": [{"name": n, "version": v or "", "license": l, "url": u} for n, v, l, u in comps]}
 
 
-def diagnostic(m, url="") -> str:
+def diagnostic(m, url="", cookies="") -> str:
     """Rapport de diagnostic local, sans secret (jetons/mots de passe masqués) : versions, locale, derniers téléchargements, fin de samory.log et, si une URL est fournie, analyse yt-dlp en mode verbeux (métadonnées seulement)."""
     import locale, platform
     e = m.engines; L = [f"SAMORY {__version__} · {platform.platform()} · Python {platform.python_version()} · locale {locale.getpreferredencoding(False)}",
@@ -206,6 +206,9 @@ def diagnostic(m, url="") -> str:
             args = list(y.cmd) + ["--ignore-config", "--encoding", "utf-8", "-v", "-F", "--no-playlist", "--socket-timeout", "20"]
             js = which("deno", m.cfg.get("deno_path", ""))
             if js: args += ["--js-runtimes", f"deno:{js}"]
+            try: cb = browsers.valid_spec(cookies or next((j.get("cookies") for j in sorted(m.jobs.values(), key=lambda j: -j["created"]) if j.get("cookies")), "") or m.cfg.get("cookies_from_browser"))
+            except ValueError: cb = ""
+            if cb: args += ["--cookies-from-browser", cb]; L.append(f"(session navigateur testée : {cb})")
             try:
                 r = subprocess.run(args + ["--", url], capture_output=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
                 L += ["", f"— yt-dlp -v -F (code {r.returncode}) —"] + (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()[-60:]

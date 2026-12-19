@@ -1,6 +1,6 @@
 """Configuration, profils réseau et migration depuis la v3 (copie : les anciens fichiers ne sont jamais modifiés)."""
 import copy, os, shutil
-from . import paths, store
+from . import paths, secret, store
 
 DEFAULTS = {
     "output_dir": paths.default_download_dir(),
@@ -38,11 +38,13 @@ def load() -> dict:
             cfg[k].update(v)
         else:
             cfg[k] = v
+    cfg["proxy_pass"] = secret.unprotect(cfg.get("proxy_pass", ""))      # en mémoire : clair ; sur disque : protégé (DPAPI sous Windows)
     return cfg
 
 
 def save(cfg: dict):
-    store.write(paths.file(FILE), cfg, private=True)   # peut contenir un identifiant proxy
+    disk = dict(cfg); disk["proxy_pass"] = secret.protect(cfg.get("proxy_pass", ""))
+    store.write(paths.file(FILE), disk, private=True)   # mot de passe proxy protégé par DPAPI sous Windows
 
 
 def public(cfg: dict) -> dict:

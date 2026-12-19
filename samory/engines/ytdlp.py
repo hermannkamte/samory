@@ -37,21 +37,31 @@ def _env():
 
 
 MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Autorisez SAMORY à utiliser la session de votre navigateur, puis relancez."
-MSG_COOKIES = "Impossible de lire la session du navigateur choisi (navigateur ouvert, ou cookies protégés par le navigateur). Fermez-le complètement, ou choisissez un autre navigateur, puis relancez."
+_COOKIES = "Impossible de lire la session du navigateur choisi"
+MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Fermez-le complètement, ou choisissez un autre navigateur, puis relancez."
+MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Fermez-le complètement (y compris dans la zone de notification), puis relancez."
+MSG_COOKIES_PROTECTED = _COOKIES + " : ce navigateur chiffre ses cookies pour les autres applications (protection de Chrome/Edge récents). Ce n'est pas contourné : choisissez Firefox, ou un autre profil, puis relancez."
+MSG_COOKIES_PROFILE = _COOKIES + " : profil ou navigateur introuvable. Choisissez un profil existant dans la liste, puis relancez."
 
 
 def classify(msg: str) -> str:
     """Famille d'erreur pour l'interface : « auth » (connexion requise) ou « cookies » (lecture de la session impossible)."""
-    return "cookies" if (msg or "").startswith(MSG_COOKIES[:40]) else "auth" if (msg or "").startswith(MSG_AUTH[:40]) else ""
+    return "cookies" if (msg or "").startswith(_COOKIES) else "auth" if (msg or "").startswith(MSG_AUTH[:40]) else ""
 
 
 def hint(msg: str, cmd=None, deno=None) -> str:
     """Traduit les erreurs fréquentes en cause exploitable."""
     m = msg.lower()
-    if any(x in m for x in ("could not copy", "failed to decrypt", "cookie database", "cannot decrypt", "could not find", "dpapi")) and "cookie" in m:
-        return MSG_COOKIES
+    if "failed to decrypt" in m or "dpapi" in m or "app-bound" in m or ("v20" in m and "cookie" in m) or "cannot decrypt" in m or "unsupported cookie" in m:
+        return MSG_COOKIES_PROTECTED          # n'exige pas le mot « cookie » : yt-dlp écrit « Failed to decrypt with DPAPI »
+    if "could not copy" in m or "database is locked" in m or "being used by another process" in m or ("permission denied" in m and "cookie" in m):
+        return MSG_COOKIES_LOCKED
+    if ("could not find" in m or ("profile" in m and "not found" in m) or "does not exist" in m) and ("cookie" in m or "profile" in m or "browser" in m):
+        return MSG_COOKIES_PROFILE
     if "sign in to confirm" in m or "not a bot" in m or "confirm your age" in m or ("sign in" in m and "cookies" in m) or "login required" in m or "private video" in m:
         return MSG_AUTH
+    if "cookie" in m and ("cookies-from-browser" in m or "from browser" in m or "extracting cookies" in m):
+        return MSG_COOKIES
     if "requested format is not available" in m or "no video formats" in m:
         return msg + (" — runtime JavaScript manquant (deno)." if not deno else " — la plateforme n'expose pas ce format ou exige une connexion.")
     if "unsupported url" in m: return msg + " — lien non pris en charge par yt-dlp."

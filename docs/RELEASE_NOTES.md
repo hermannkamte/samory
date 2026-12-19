@@ -1,4 +1,4 @@
-# SAMORY v4.0.1-rc.3 (version candidate — non validée)
+# SAMORY v4.0.1-rc.4 (en préparation — NON publiée, NON validée)
 
 Installez `SAMORY-Setup-x64.exe` (sans droits administrateur, sans Python, sans terminal) : aria2, yt-dlp et FFmpeg sont inclus. Raccourcis bureau et menu Démarrer créés ; double-clic sur SAMORY puis collez une URL.
 `SAMORY-Portable-x64.zip` : dézippez et lancez `Samory.exe` (données dans `data/`).
@@ -37,3 +37,10 @@ Migration automatique depuis la v3 (fichiers d'origine conservés). Limites conn
 - Réglages → **À propos et licences**.
 - Corrections techniques : mises à jour limitées à GitHub/HTTPS, échappement PowerShell, `--no-allow-unplayable-formats`, redaction étendue, Firefox `data_collection_permissions`, icônes d'extension 16/32/48/128, valeur navigateur:profil conservée en Réglages.
 - **Non levé** : disponibilité de la marque SAMORY, validation juridique, signature du code (voir COMPLIANCE.md).
+
+
+## RC.4 — (non publiée) causes précises des échecs de session et protection du mot de passe proxy
+- Comparaison RC.1→RC.3 : la ligne de commande yt-dlp n'a pas régressé (seuls changements : `--no-allow-unplayable-formats`, déjà le défaut de yt-dlp, et `--cookies-from-browser` sur consentement). L'échec vidéo vient donc de la lecture de la session du navigateur, pas d'un correctif ultérieur.
+- Cause probable sous Windows (à confirmer par le diagnostic réel de RAIDER) : yt-dlp écrit « Failed to decrypt with DPAPI » (cookies chiffrés par Chrome/Edge récents) sans le mot « cookie » ; l'ancien filtre ne le reconnaissait pas. Messages désormais distincts : navigateur verrouillé / cookies protégés par le navigateur (non contourné) / profil introuvable.
+- Le diagnostic (`/api/diagnostic`) teste la session choisie (`--cookies-from-browser`) pour afficher l'erreur réelle de yt-dlp.
+- Mot de passe proxy protégé par DPAPI sous Windows (ancien clair relu puis protégé à l'enregistrement).

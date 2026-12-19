@@ -62,7 +62,7 @@ def test_cookie_read_failure_is_explained(fake):
     m = fake; r = m.add("https://www.youtube.com/watch?v=zzz", mode="video"); jid = r["id"] if isinstance(r, dict) else r
     wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == jid)["status"] == "error", 30)
     m.resume(jid, cookies="edge")
-    j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] == "error" and v["error"] == ytdlp.MSG_COOKIES and v, 30)
+    j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] == "error" and v["error"] == ytdlp.MSG_COOKIES_LOCKED and v, 30)
     assert j["err_kind"] == "cookies"
 
 
@@ -115,4 +115,4 @@ def test_add_with_cookies_validated(fake):
 def test_redact_masks_signed_url_params_but_not_prose():
     from samory.security import redact
     assert "abc" not in redact("https://x/y?sig=abc&api_key=zz") and "zz" not in redact("api_key=zz")
-    assert redact(ytdlp.MSG_AUTH) == ytdlp.MSG_AUTH and redact(ytdlp.MSG_COOKIES) == ytdlp.MSG_COOKIES
+    assert redact(ytdlp.MSG_AUTH) == ytdlp.MSG_AUTH and redact(ytdlp.MSG_COOKIES_LOCKED) == ytdlp.MSG_COOKIES_LOCKED
