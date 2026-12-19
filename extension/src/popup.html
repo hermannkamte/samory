@@ -1,27 +1,36 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="popup.css"><title>Samory</title></head>
-<body>
-<header><div class="brand"><b>HK.</b><span>SAMORY</span></div><div id="conn" class="chip" title="Connexion à l'application locale">…</div></header>
+<link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="ui.css"><title>Samory</title></head>
+<body class="popup">
+<header><div class="brand"><img src="hka.svg" alt="HKA" width="24" height="17"><span>SAMORY</span></div><div id="conn" class="pill neutral">…</div></header>
 <nav id="tabs" role="tablist">
-  <button data-tab="det" class="on" role="tab">Détecté <i id="n-det">0</i></button>
-  <button data-tab="links" role="tab">Liens</button>
-  <button data-tab="queue" role="tab">File <i id="n-q">0</i></button>
-  <button data-tab="set" role="tab">Réglages</button>
+  <button data-tab="det" role="tab"><span data-t="det"></span> <i id="n-det">0</i></button>
+  <button data-tab="links" role="tab" data-t="links"></button>
+  <button data-tab="queue" role="tab" class="on"><span data-t="queue"></span> <i id="n-q">0</i></button>
+  <button data-tab="set" role="tab" data-t="set"></button>
 </nav>
+<div id="compat" class="note-box" hidden></div>
+<div id="need" class="note-box" hidden><span id="need-t"></span> <button id="b-need" class="btn primary sm" data-t="needBtn"></button></div>
 <main>
-  <section id="p-det" class="on"><div class="bar"><label class="chk"><input type="checkbox" id="all-det"> tout</label><button id="dl-det" class="primary">Télécharger</button></div><ul id="l-det" class="list"></ul><p id="e-det" class="empty"></p></section>
-  <section id="p-links"><div class="bar"><input id="flt" class="input" placeholder="Filtrer (ex. .pdf .zip)"><button id="dl-links" class="primary">Télécharger</button></div><label class="chk"><input type="checkbox" id="all-links"> tout sélectionner</label><ul id="l-links" class="list"></ul><p id="e-links" class="empty"></p></section>
-  <section id="p-queue"><div class="stat"><div><small>Vitesse</small><b id="s-speed">—</b></div><div><small>Actifs</small><b id="s-act">0</b></div><div><small>Aujourd'hui</small><b id="s-day">—</b></div></div><ul id="l-queue" class="list"></ul><p id="e-queue" class="empty"></p><div class="bar"><button id="b-qpause">Pause file</button><button id="b-open">Ouvrir Samory</button></div></section>
+  <section id="p-det"><div class="bar"><label class="chk"><input type="checkbox" id="all-det"> <span data-t="all"></span></label><button id="dl-det" class="btn primary sm" data-t="dl"></button></div><ul id="l-det" class="list"></ul><p id="e-det" class="empty"></p></section>
+  <section id="p-links"><div class="bar"><input id="flt" class="inp" data-ph="filter"><button id="dl-links" class="btn primary sm" data-t="dl"></button></div><label class="chk"><input type="checkbox" id="all-links"> <span data-t="selAll"></span></label><ul id="l-links" class="list"></ul><p id="e-links" class="empty"></p></section>
+  <section id="p-queue" class="on"><div class="bar"><button id="b-page" class="btn primary" data-t="pageBtn"></button></div><p class="note" id="n-page" data-t="pageNote"></p><div class="stat"><div><small data-t="speed"></small><b id="s-speed">—</b></div><div><small data-t="active"></small><b id="s-act">0</b></div><div><small data-t="today"></small><b id="s-day">—</b></div></div><ul id="l-queue" class="list"></ul><p id="e-queue" class="empty"></p><div class="bar"><button id="b-qpause" class="btn sm"></button><button id="b-open" class="btn sm" data-t="open"></button></div></section>
   <section id="p-set">
-    <label class="row"><span>Intercepter les téléchargements du navigateur</span><input type="checkbox" id="s-int"></label>
-    <label class="row"><span>Actif sur ce site <em id="s-host"></em></span><input type="checkbox" id="s-site"></label>
-    <label class="row"><span>Taille minimale à intercepter (Mo)</span><input type="number" min="0" id="s-min" class="input sm"></label>
-    <label class="row"><span>Mode économique</span><input type="checkbox" id="s-eco"></label>
-    <label class="row"><span>Profil réseau</span><select id="s-prof" class="input sm"></select></label>
-    <div class="row"><span>Détection des flux et médias <small>(demande l'accès aux sites)</small></span><button id="b-perm">Activer</button></div>
-    <label class="row"><span>Envoyer les cookies de ce site <small>(liens authentifiés)</small></span><input type="checkbox" id="s-cookie"></label>
-    <p class="note">Les données restent sur cet ordinateur : l'extension ne parle qu'à l'application Samory locale.</p>
+    <label class="row"><span data-t="intercept"></span><input type="checkbox" id="s-int"></label>
+    <label class="row"><span data-t="mode"></span><select id="s-mode" class="inp sm"><option value="ask" data-t="ask"></option><option value="auto" data-t="auto"></option></select></label>
+    <label class="row"><span><span data-t="exts"></span> <small data-t="extsH"></small></span><input id="s-exts" class="inp sm" placeholder="zip pdf exe…"></label>
+    <label class="row"><span data-t="excl"></span><input id="s-excl" class="inp sm" placeholder="iso txt…"></label>
+    <label class="row"><span><span data-t="sites"></span> <small data-t="sitesH"></small></span><input id="s-sites" class="inp sm" placeholder="example.com"></label>
+    <label class="row"><span><span data-t="thisSite"></span> <em id="s-host"></em></span><input type="checkbox" id="s-site"></label>
+    <label class="row"><span data-t="minmb"></span><input type="number" min="0" id="s-min" class="inp sm"></label>
+    <label class="row"><span data-t="eco"></span><input type="checkbox" id="s-eco"></label>
+    <label class="row"><span data-t="prof"></span><select id="s-prof" class="inp sm"></select></label>
+    <label class="row"><span data-t="theme"></span><select id="s-theme" class="inp sm"><option value="auto" data-t="themeAuto"></option><option value="light" data-t="light"></option><option value="dark" data-t="dark"></option></select></label>
+    <div class="row"><span><span data-t="detect"></span> <small data-t="detectH"></small></span><button id="b-perm" class="btn sm"></button></div>
+    <label class="row"><span><span data-t="cookies"></span> <small data-t="cookiesH"></small></span><input type="checkbox" id="s-cookie"></label>
+    <div class="row"><span><span data-t="revokeLbl"></span> <small data-t="revokeH"></small></span><button id="b-revoke" class="btn sm" data-t="revokeBtn"></button></div>
+    <p class="note" id="ver"></p>
+    <p class="note" data-t="note"></p>
   </section>
 </main>
 <footer id="msg" role="status"></footer>

@@ -2,7 +2,7 @@
 import os
 from PyInstaller.utils.hooks import collect_submodules
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
-a = Analysis([os.path.join(SPECPATH, "entry.py")], pathex=[root], hiddenimports=["tkinter"] + collect_submodules("samory"))
+a = Analysis([os.path.join(SPECPATH, "entry.py")], pathex=[root], datas=[(os.path.join(root, "samory", "web"), os.path.join("samory", "web"))], hiddenimports=collect_submodules("samory"))
 pyz = PYZ(a.pure)
 icon = os.path.join(root, "assets", "samory.ico")
 gui = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Samory", console=False, icon=icon)

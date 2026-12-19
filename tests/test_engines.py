@@ -150,3 +150,36 @@ def test_magnet_peer_to_peer_local(mgr, tmp_path):
         assert sha(open(os.path.join(mgr.cfg["output_dir"], "mg.bin"), "rb").read()) == sha(DATA)
     finally:
         sp.kill(); tr.shutdown()
+
+
+def test_ytdlp_unicode_title_and_phases_non_utf8_locale(mgr, origin, tmp_path, monkeypatch):
+    """Reproduit le blocage Windows : titre Unicode avec une locale non UTF-8 (cp1252/ASCII). Doit aboutir, avec phases lisibles."""
+    import subprocess, shutil, os
+    from conftest import wait_for
+    d = tmp_path / "hls"; d.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=4:s=320x240:r=15", "-c:v", "libx264", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(d / "v.m3u8")], check=True)
+    for f in d.iterdir(): origin.add("/hls/" + f.name, f.read_bytes())
+    import urllib.parse as _u
+    origin.add("/hls/" + _u.quote("vidéo-日本語-ñ.m3u8"), (d / "v.m3u8").read_bytes())
+    monkeypatch.setenv("LC_ALL", "C"); monkeypatch.setenv("LANG", "C"); monkeypatch.setenv("PYTHONUTF8", "0"); monkeypatch.setenv("PYTHONIOENCODING", "ascii")
+    import urllib.parse
+    url = origin.url("/hls/" + urllib.parse.quote("vidéo-日本語-ñ.m3u8"))
+    j = mgr.add(url)
+    phases = set()
+    def done():
+        v = next(x for x in mgr.state()["jobs"] if x["id"] == j["id"]); phases.add(v.get("phase")); return v["status"] in ("done", "error")
+    wait_for(done, 90)
+    v = next(x for x in mgr.state()["jobs"] if x["id"] == j["id"])
+    assert v["status"] == "done", (v["error"], v.get("phase"), v.get("detail"))
+    assert os.path.exists(v["path"]) and "日本語" in v["path"]
+
+
+def test_ytdlp_stall_is_reported(mgr, monkeypatch):
+    """Un yt-dlp muet ne doit jamais bloquer en silence."""
+    import sys, time
+    from samory.engines import ytdlp
+    monkeypatch.setattr(ytdlp, "STALL_SECONDS", 2)
+    eng = mgr.engines["ytdlp"]; eng.cmd = [sys.executable, "-c", "import time; time.sleep(60)"]
+    h = eng.start({"dest": str(mgr.cfg["output_dir"]), "url": "http://127.0.0.1:1/x", "mode": "video"}, {"economy": False, "speed_limit_kbps": 0})
+    time.sleep(3.5); st = eng.status(h)
+    assert st["state"] == "error" and "ne répond plus" in st["error"], st

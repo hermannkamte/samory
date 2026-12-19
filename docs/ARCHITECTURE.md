@@ -2,7 +2,7 @@
 
 ```
 Navigateur ─ extension (MV3) ─ native messaging (com.hka.samory) ─┐
-GUI Tk (HK) ─────────────────────── API HTTP locale (127.0.0.1) ──┼─► Service ─► Manager ─► Router ─► aria2 (RPC loopback)
+Interface web (HKA)  ─────────────────────── API HTTP locale (127.0.0.1) ──┼─► Service ─► Manager ─► Router ─► aria2 (RPC loopback)
 CLI  `samory add` ────────────────────────────────────────────────┘     │            │                └► yt-dlp (+FFmpeg)
                                                                         │            └► usage.py (octets réels) · netgov.py (fail-open)
                                                                         └► store.py (JSON atomique, 0600 pour les secrets)

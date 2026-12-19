@@ -1,5 +1,7 @@
 """Test de bout en bout de l'installation Windows (CI windows-latest) : installe SAMORY-Setup-x64.exe en silencieux puis vérifie réellement
 raccourcis, hôte natif, migration v3, téléchargement, reprise après arrêt brutal, HLS, GUI, portable, désinstallation."""
+import sys
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import hashlib, json, os, pathlib, shutil, struct, subprocess, sys, time, zipfile, winreg
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
@@ -45,7 +47,7 @@ try:
 except subprocess.TimeoutExpired:
     rc = "timeout"; subprocess.run(["tasklist"]); lg = HOME / "samory.log"; print(lg.read_text(errors="replace") if lg.exists() else "pas de samory.log")
 check("installateur code 0", rc == 0, rc)
-for f in ("Samory.exe", "samory-host.exe", "bin/aria2c.exe", "bin/yt-dlp.exe", "bin/ffmpeg.exe", "extension/chromium/manifest.json", "extension/firefox/manifest.json"):
+for f in ("Samory.exe", "samory-host.exe", "bin/aria2c.exe", "bin/yt-dlp.exe", "bin/ffmpeg.exe", "bin/ffprobe.exe", "extension/chromium/manifest.json", "extension/firefox/manifest.json"):
     check("fichier installé " + f, (APP / f).exists())
 desk = pathlib.Path(os.environ["USERPROFILE"]) / "Desktop" / "SAMORY.lnk"
 pub = pathlib.Path(os.environ.get("PUBLIC", "C:/Users/Public")) / "Desktop" / "SAMORY.lnk"
@@ -82,11 +84,39 @@ check("reprise sans re-transfert complet", o.served["/dl/big.bin"] < len(big) * 
 
 # --- 4. HLS (yt-dlp + ffmpeg embarqués) --------------------------------------
 hd = ROOT / "hls"; hd.mkdir(exist_ok=True)
-subprocess.run([str(APP / "bin/ffmpeg.exe"), "-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=15", "-c:v", "libx264", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(hd / "p.m3u8")], check=True)
+subprocess.run([str(APP / "bin/ffmpeg.exe"), "-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=15", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-c:a", "aac", "-shortest", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(hd / "p.m3u8")], check=True)
 for f in hd.iterdir(): o.add("/hls/" + f.name, f.read_bytes())
 hid = c.post("/api/add", {"url": o.url("/hls/p.m3u8")})["id"]
 check("HLS routé vers yt-dlp", job(c, hid)["engine"] == "ytdlp")
 check("HLS terminé", wait(lambda: job(c, hid)["status"] == "done", 120), str(job(c, hid)))
+
+for mode in ("audio", "video"):
+    aid = c.post("/api/add", {"url": o.url("/hls/p.m3u8"), "mode": mode, "force": True})["id"]
+    check(f"mode {mode} routé vers yt-dlp", job(c, aid)["engine"] == "ytdlp")
+    check(f"mode {mode} terminé", wait(lambda: job(c, aid)["status"] == "done", 120), str(job(c, aid).get("error")))
+    check(f"mode {mode} : fichier {'mp3' if mode == 'audio' else 'mp4'}", job(c, aid)["path"].lower().endswith(".mp3" if mode == "audio" else ".mp4"))
+# session du navigateur (consentement) : le vrai yt-dlp.exe Windows doit accepter la forme navigateur[:profil] ; soit il lit la session (terminé),
+# soit l'échec est expliqué en français (err_kind=cookies) — jamais une erreur d'usage brute. Aucun cookie dans les journaux.
+c.get("/api/browsers")
+for spec in ("firefox:profil-inexistant", "chrome", "edge"):
+    cid = c.post("/api/add", {"url": o.url("/hls/p.m3u8"), "mode": "video", "force": True, "cookies": spec})["id"]
+    wait(lambda: job(c, cid)["status"] in ("done", "error"), 150); jj = job(c, cid)
+    print("  cookies", spec, "->", jj["status"], jj.get("err_kind"), (jj.get("error") or "")[:160], flush=True)
+    check(f"session navigateur {spec} : terminé ou erreur expliquée en français", jj["status"] == "done" or (jj["status"] == "error" and jj.get("err_kind") in ("cookies", "auth")) or "profil" in (jj.get("error") or "").lower() or "cookies" in (jj.get("error") or "").lower(), str(jj.get("error")))
+c.post("/api/config", {"proxy_user": "e2e", "proxy_pass": "MotDePasse-E2E-é"})
+raw = (HOME / "config.json").read_text(encoding="utf-8")
+check("mot de passe proxy protégé (DPAPI) sur disque", "MotDePasse-E2E" not in raw and '"dpapi:' in raw)
+check("mot de passe proxy masqué par l'API", c.get("/api/config")["proxy_pass"] == "***")
+c.post("/api/config", {"proxy_user": "", "proxy_pass": ""})
+import zipfile
+zn = zipfile.ZipFile(REL / "SAMORY-App-x64.zip").namelist()
+check("mise à jour légère : application + extensions, sans moteurs", any(n.endswith("extension/chromium/confirm.html") for n in zn) and any(n.endswith("extension/firefox/manifest.json") for n in zn) and not any("/bin/" in n or n.startswith("bin/") for n in zn))
+ab = c.get("/api/about")
+check("À propos et licences : documents juridiques installés", {"LICENSE", "THIRD_PARTY_LICENSES", "PRIVACY.md", "TERMS_OF_USE.md", "SECURITY.md", "COMPLIANCE.md", "NOTICE", "SBOM.cdx.json"} <= set(ab["docs"]), str(ab["docs"]))
+sb = json.loads((APP / "legal" / "SBOM.cdx.json").read_text(encoding="utf-8")); check("SBOM : empreintes SHA-256 des moteurs", all(x.get("hashes") for x in sb["components"] if x["name"] in ("aria2", "yt-dlp", "ffmpeg", "deno")), json.dumps([x["name"] for x in sb["components"] if not x.get("hashes")]))
+print("  versions moteurs :", [(x["name"], x["version"]) for x in sb["components"]], flush=True)
+st = c.state(); check("versions affichées", st["engines"]["aria2"]["version"] and st["engines"]["ytdlp"]["version"] and st["ffmpeg_version"], json.dumps(st["engines"]))
+check("deno détecté", st["deno"])
 
 # --- 5. hôte natif par stdio --------------------------------------------------
 p = subprocess.Popen([str(APP / "samory-host.exe")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -94,10 +124,32 @@ msg = json.dumps({"cmd": "ping"}).encode(); p.stdin.write(struct.pack("=I", len(
 n = struct.unpack("=I", p.stdout.read(4))[0]; resp = json.loads(p.stdout.read(n)); p.kill()
 check("hôte natif répond", resp.get("ok") and resp.get("service"), str(resp))
 
-# --- 6. GUI -------------------------------------------------------------------
+# --- 6. interface : lancement comme le raccourci du bureau, puis lecture réelle de la page par Edge ----------------
 kill_all()
-g = subprocess.Popen([str(APP / "Samory.exe")]); time.sleep(8)
-check("GUI vivante et service actif", g.poll() is None and client() is not None)
+(UP / "Downloads" / "Samory").mkdir(parents=True, exist_ok=True)
+g = subprocess.run([str(APP / "Samory.exe")], timeout=60); c = wait(client, 40)
+check("Samory.exe (icône) : service actif", c)
+c.post("/api/config", {"first_run_done": True})
+j2 = c.post("/api/add", {"url": o.url("/dl/small.bin"), "force": True})
+wait(lambda: any(x["status"] == "done" for x in c.state()["jobs"]), 60)
+ps = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*--app=http://127.0.0.1*' } | Measure-Object | % Count"], capture_output=True, text=True)
+check("fenêtre d'application Edge ouverte par Samory.exe", ps.stdout.strip() not in ("", "0"), ps.stdout + ps.stderr)
+subprocess.run(["taskkill", "/F", "/T", "/IM", "msedge.exe"], capture_output=True); time.sleep(1)
+fp = subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='x'; 'OK-' + $d.GetType().Name"], capture_output=True, text=True, timeout=60)
+check("sélecteur de dossier Windows : construit (non affiché)", "OK-FolderBrowserDialog" in fp.stdout, fp.stdout + fp.stderr)
+chk = c.get("/api/update/status"); check("mise à jour : service répond (état au repos)", chk.get("running") is False)
+import urllib.request as _u
+ico = _u.urlopen(f"http://127.0.0.1:{json.loads((HOME / 'service.json').read_text())['port']}/ui/favicon.ico", timeout=10).read()
+check("icône SAMORY servie à la fenêtre (favicon.ico)", ico[:4] == b"\x00\x00\x01\x00" and len(ico) > 1000)
+info = json.loads((HOME / "service.json").read_text()); url = f"http://127.0.0.1:{info['port']}/ui/#t={c.post('/api/ticket')['ticket']}"
+edge = next(p for p in (os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\Edge\Application\msedge.exe", os.environ.get("ProgramFiles", "") + r"\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+shots = ROOT / "win-shots"; shots.mkdir(exist_ok=True)
+prof = ROOT / "edge-prof"; common = [edge, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={prof}", "--virtual-time-budget=9000", "--window-size=1500,900"]
+dom = subprocess.run(common + ["--dump-dom", url], capture_output=True, timeout=90, text=True, encoding="utf-8").stdout
+check("interface réelle : page rendue par Edge avec le téléchargement du service", "small.bin" in dom and "Download Controller" in dom and "Téléchargements" in dom, dom[-300:] if not ("small.bin" in dom) else "")
+check("interface réelle : aucun contenu fictif", "Conférence_HK" not in dom and "ubuntu-26.04" not in dom)
+subprocess.run(common + [f"--screenshot={shots / 'samory-ui-win-light.png'}", url], capture_output=True, timeout=90)
+check("capture Windows de l'interface enregistrée", (shots / "samory-ui-win-light.png").exists() and (shots / "samory-ui-win-light.png").stat().st_size > 20000)
 kill_all()
 
 # --- 7. portable --------------------------------------------------------------

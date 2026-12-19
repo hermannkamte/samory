@@ -72,8 +72,20 @@ def load_plugins():
 
 _YT_EXTRACTORS = None
 
+# Plateformes média courantes : reconnues sans dépendre du module Python yt_dlp (absent des installations Windows figées).
+MEDIA_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com", "vimeo.com", "dailymotion.com", "twitter.com", "x.com", "facebook.com", "fb.watch", "instagram.com",
+               "tiktok.com", "twitch.tv", "soundcloud.com", "bilibili.com", "reddit.com", "arte.tv", "france.tv", "ok.ru", "vk.com", "bandcamp.com", "mixcloud.com",
+               "rumble.com", "odysee.com", "streamable.com", "pinterest.com", "linkedin.com", "ted.com", "dai.ly", "nicovideo.jp", "weibo.com", "lemonde.fr", "bfmtv.com")
+
+
+def _is_media_host(url: str) -> bool:
+    h = (urllib.parse.urlparse(url).hostname or "").lower()
+    return any(h == d or h.endswith("." + d) for d in MEDIA_HOSTS)
+
+
 def _ytdlp_matches(url: str) -> bool:
     global _YT_EXTRACTORS
+    if _is_media_host(url): return True
     try:
         if _YT_EXTRACTORS is None:
             from yt_dlp.extractor import gen_extractor_classes
@@ -101,7 +113,7 @@ def probe_head(url: str, headers: dict | None = None, timeout=8, proxy: str = ""
     return None
 
 
-def route(url: str, headers: dict | None = None, probe=True, proxy: str = "") -> Decision:
+def route(url: str, headers: dict | None = None, probe=True, proxy: str = "", mode: str = "auto") -> Decision:
     for _, name, match, resolve in REGISTRY.adapters:
         try:
             if match(url):
@@ -123,6 +135,8 @@ def route(url: str, headers: dict | None = None, probe=True, proxy: str = "") ->
         return Decision("aria2", "metalink", "Metalink", url)
     if scheme in ("ftp", "ftps", "sftp"):
         return Decision("aria2", "http", f"{scheme.upper()} (aria2)", url)
+    if mode in ("audio", "video", "playlist_audio", "playlist_video"):      # choix explicite de l'utilisateur : jamais aria2 (il enregistrerait la page HTML)
+        return Decision("ytdlp", "media", f"mode {mode} demandé (yt-dlp)", url)
     if ext in MANIFEST_EXT:
         return Decision("ytdlp", "media", f"flux {MANIFEST_EXT[ext].upper()} (yt-dlp + FFmpeg)", url, manifest=MANIFEST_EXT[ext])
     if _ytdlp_matches(url):

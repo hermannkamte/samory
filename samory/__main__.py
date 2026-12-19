@@ -11,7 +11,7 @@ def main(argv=None):
     try:                                                 # journal de diagnostic local (jamais envoyé) : exceptions + vidage si blocage > 60 s
         import faulthandler
         from . import paths
-        _log = open(paths.file("samory.log"), "a", buffering=1); _log.write(f"\n--- {time.ctime()} {a}\n")
+        _log = open(paths.file("samory.log"), "a", buffering=1, encoding="utf-8", errors="replace"); _log.write(f"\n--- {time.ctime()} {a}\n")
         faulthandler.enable(_log)
         if cmd in ("install-host", "uninstall-host", "add", "host"): faulthandler.dump_traceback_later(60, file=_log)
     except Exception:
@@ -31,7 +31,7 @@ def main(argv=None):
     if cmd in ("--version", "version"):
         from . import __version__; print(__version__); return 0
     if cmd == "gui":
-        from .ui.app import main as g; return g()
+        from .ui.window import main as g; return g()
     print("usage: samory [gui|serve|host|install-host|add URL...]"); return 2
 
 if __name__ == "__main__":
