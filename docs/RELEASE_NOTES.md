@@ -3,6 +3,8 @@
 ## RC.6 — lien collé dans l'application : session transmise automatiquement
 - Une tâche vidéo qui échoue faute de connexion (bot YouTube, 401/403) est signalée à l'extension par l'hôte natif ; si le site est autorisé, la session est envoyée et la tâche repart seule (un seul nouvel essai). Sinon la popup affiche « Session requise — Autoriser et relancer ».
 - Les secrets d'une tâche (en-têtes, session) sont conservés après une erreur pour permettre la reprise ; retirés à la fin, l'annulation ou la suppression.
+- Sessions : chiffrées (DPAPI), limitées au site, conservées 10 min au plus après un échec, balayées après un crash, révocables immédiatement ; envoi automatique seulement vers un site autorisé par vous ; une seule reprise.
+- Versions : application et extension affichées, incompatibilités détectées, mise à jour coordonnée sans moteurs (voir `docs/VIDEO.md`).
 - Vérifié en Chromium réel (refus 403 → événement hôte → API cookies → reprise → terminé). Non vérifié : YouTube, Windows, Firefox.
 
 ## RC.5 — vidéo sans fermer le navigateur

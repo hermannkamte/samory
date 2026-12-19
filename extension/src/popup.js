@@ -51,6 +51,7 @@ $("b-page").addEventListener("click", async () => {
   say(t.sending); const r = await call({ type: "page", tab: { url: tab.url, title: tab.title } });
   r.ok ? say(r.cookies ? t.pageSentSession(r.cookies) : t.pageSent, "ok") : say("✗ " + (r.error || t.fail), "err"); setTimeout(queue, 800);
 });
+$("b-revoke").addEventListener("click", async () => { const r = await call({ type: "revoke" }); say(r.ok ? t.revoked : t.fail, r.ok ? "ok" : "err"); needs(); });
 $("b-open").addEventListener("click", () => say(t.openHint));
 
 async function dl(rows, listId) {
@@ -95,7 +96,7 @@ async function needs() {
   $("need").hidden = !needList.length; $("need-t").textContent = needList.length ? t.needMsg([...new Set(needList.map((n) => n.host))].join(", ")) : "";
 }
 $("b-need").addEventListener("click", async () => {
-  for (const n of needList) { const root = rootOf(n.host); try { await api.permissions.request({ permissions: ["cookies"], origins: [`*://*.${root}/*`, `*://${root}/*`] }); } catch {} }      // geste utilisateur : une autorisation par site
+  for (const n of needList) { const root = rootOf(n.host); let ok = false; try { ok = await api.permissions.request({ permissions: ["cookies"], origins: [`*://*.${root}/*`, `*://${root}/*`] }); } catch {} if (ok) await call({ type: "allow", host: n.host }); }      // geste utilisateur : une autorisation par site
   await needs(); say(needList.length ? t.needStill : t.needDone, needList.length ? "err" : "ok"); setTimeout(queue, 1200);
 });
 (async () => {
@@ -103,7 +104,9 @@ $("b-need").addEventListener("click", async () => {
   try { host = new URL(tab.url).hostname; } catch { host = ""; }
   cfg = (await call({ type: "cfg" })).cfg; cfg._perm = await api.permissions.contains({ permissions: ["webRequest"], origins: ["<all_urls>"] });
   t = T(cfg); applyTheme(cfg.theme); applyI18n(t);
-  const p = await call({ type: "native", msg: { cmd: "ping" } });
+  const p = await call({ type: "native", msg: { cmd: "ping", ext: api.runtime.getManifest().version, proto: 2, browser: globalThis.browser ? "firefox" : "chromium" } });
+  const EXT_V = api.runtime.getManifest().version, EXT_P = 2; $("ver").textContent = t.verLine(p.ok ? p.version : "—", EXT_V);
+  if (p.ok) { const ap = p.proto || 1, bad = ap < EXT_P ? t.compatApp : EXT_P < (p.min_ext_proto || 1) ? t.compatExt : p.version !== EXT_V ? t.compatDiff(p.version, EXT_V) : ""; $("compat").hidden = !bad; $("compat").textContent = bad; }
   $("conn").textContent = p.ok ? t.local + " · v" + p.version : t.offline; $("conn").className = "pill " + (p.ok ? "ok" : "bad");
   if (!p.ok) say(t.noApp, "err");
   needs();

@@ -6,7 +6,8 @@ const HOST = "com.hka.samory";
 const MEDIA_RE = /\.(m3u8|mpd|mp4|webm|mkv|mp3|m4a|aac|ogg|opus|flac|wav|ts|m4s)(\?|#|$)/i;
 const MEDIA_TYPES = /^(video|audio)\/|mpegurl|dash\+xml|x-mpegURL/i;
 const DEFAULT_EXTS = "bin zip rar 7z tar gz tgz bz2 xz iso img dmg exe msi msix apk pkg deb rpm appimage pdf doc docx xls xlsx ppt pptx odt ods epub mobi csv torrent mp3 flac wav m4a aac ogg opus mp4 mkv avi mov webm wmv m4v jpg jpeg png gif webp bmp tif tiff svg heic psd".split(" ");
-const DEFAULTS = { intercept: true, mode: "ask", theme: "auto", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html application/xhtml+xml", disabledSites: [], cookieSites: [] };
+const EXT_PROTO = 2, VER = api.runtime.getManifest().version;
+const DEFAULTS = { sessionSites: [], intercept: true, mode: "ask", theme: "auto", minSizeMb: 0, exts: "", exclExts: "", exclMime: "text/html application/xhtml+xml", disabledSites: [], cookieSites: [] };
 const bypass = new Set();               // téléchargements relancés par le navigateur après échec de l'hôte (évite une boucle)
 const detected = new Map();             // tabId -> Map(url -> {url,type,size,t})
 
@@ -20,6 +21,7 @@ let port = null, seq = 0; const pending = new Map();
 function ensurePort() {
   if (port) return port;
   port = api.runtime.connectNative(HOST);
+  try { port.postMessage({ cmd: "ping", ext: VER, proto: EXT_PROTO, browser: globalThis.browser ? "firefox" : "chromium" }); } catch {}      // l'application note la version de l'extension (compatibilité, mise à jour coordonnée)
   port.onMessage.addListener((m) => { if (m.event === "sessions") { serveSessions(m.items); return; } const p = pending.get(m.id); if (p) { pending.delete(m.id); p.res(m); } });
   port.onDisconnect.addListener((p) => {
     const err = (p && p.error && p.error.message) || (api.runtime.lastError && api.runtime.lastError.message) || "hôte natif déconnecté";
@@ -55,18 +57,25 @@ async function pageJar(url) {
 // Tâches lancées depuis l'application (lien collé) qui attendent la session du site : si le site est déjà autorisé, la session est envoyée automatiquement ;
 // sinon la popup propose « Autoriser et relancer » (un clic, une fois par site).
 async function serveSessions(items) {
-  const need = [];
+  const need = [], cfg = await get();
   for (const it of (items || []).slice(0, 10)) {
-    const jar = await pageJar(it.url);
+    const h = hostOf(it.url), allowed = !!h && (cfg.sessionSites || []).includes(rootOf(h));       // jamais d'envoi automatique vers un site que l'utilisateur n'a pas autorisé
+    const jar = allowed ? await pageJar(it.url) : [];
     if (jar.length) { const r = await native({ cmd: "job_session", job: it.id, jar }); if (r.ok) { badge("✓", "#1D7A4C"); continue; } }
     need.push({ id: it.id, url: it.url, host: hostOf(it.url) });
   }
   try { await sess().set({ need }); api.action.setBadgeText({ text: need.length ? "!" : "" }); api.action.setBadgeBackgroundColor({ color: "#B7791F" }); } catch {}
   return { need };
 }
+async function revokeAll() {
+  const r = await native({ cmd: "revoke_sessions" }); const c = await get(); await api.storage.local.set({ cfg: { ...c, sessionSites: [] } });
+  try { await api.permissions.remove({ permissions: ["cookies"] }); } catch {} try { await sess().set({ need: [] }); api.action.setBadgeText({ text: "" }); } catch {}
+  return { ...r, ok: true };
+}
 const cleanTitle = (s) => String(s || "").replace(/^\(\d+\)\s*/, "").replace(/\s+[-–|]\s+(YouTube|Vimeo|Dailymotion)\s*$/i, "").trim().slice(0, 150);
 async function sendPage(tab) {
   const jar = await pageJar(tab.url);
+  if (jar.length) { const c = await get(), r = rootOf(hostOf(tab.url)); if (!c.sessionSites.includes(r)) await api.storage.local.set({ cfg: { ...c, sessionSites: [...c.sessionSites, r] } }); }
   const r = await native({ cmd: "add", url: tab.url, mode: "video", title: cleanTitle(tab.title), jar });
   badge(r.ok ? "✓" : "!", r.ok ? "#1D7A4C" : "#B3232F");
   return { ...r, cookies: jar.length };
@@ -184,7 +193,7 @@ async function onMenu(i, tab) {
   if (i.menuItemId === "sel" && tab) { const l = await pageLinks(tab.id, true); if (l.length) send(l.map((x) => x.url), { referer: tab.url }); }
 }
 api.contextMenus.onClicked.addListener(onMenu);
-Object.assign(globalThis, { native, send, sendPage, pageJar, serveSessions, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
+Object.assign(globalThis, { native, send, sendPage, pageJar, serveSessions, rootOf, revokeAll, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
 
 async function pageLinks(tabId, selectionOnly) {
   const [r] = await api.scripting.executeScript({ target: { tabId }, args: [!!selectionOnly], func: (sel) => {
@@ -205,6 +214,8 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
       case "native": return native(m.msg);
       case "send": return send(m.urls, m);
       case "page": return sendPage(m.tab);
+      case "allow": { const c = await get(); const r = rootOf(String(m.host || "")); if (r && !c.sessionSites.includes(r)) await api.storage.local.set({ cfg: { ...c, sessionSites: [...c.sessionSites, r] } }); return { ok: true }; }
+      case "revoke": return revokeAll();
       case "need": { const r = await native({ cmd: "sessions_pending" }); return serveSessions(r.ok ? r.items : []); }
       case "detected": return { items: [...(detected.get(m.tabId) || new Map()).values()] };
       case "links": return { items: await pageLinks(m.tabId, false) };

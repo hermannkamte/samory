@@ -3,7 +3,7 @@ Une seule instance par utilisateur ; l'interface, l'hôte natif des navigateurs 
 import json, mimetypes, os, pathlib, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import __version__, browsers, config, i18n, install, paths, security, store, update
-from .manager import Manager
+from .manager import Manager, PROTO, MIN_EXT_PROTO
 
 INFO = "service.json"
 WEB = pathlib.Path(__file__).resolve().parent / "web"
@@ -134,8 +134,8 @@ class Service:
             security.check_url(q.get("url", "")); return m.engines["ytdlp"].formats(q["url"], cookies=q.get("cookies", ""))
         if path == "/api/pick_folder" and method == "POST": return {"path": pick_folder(b.get("start") or m.cfg["output_dir"])}
         if path == "/api/ext/info":
-            return {"host": install.HOST_NAME, "id": install.DEV_EXTENSION_ID, "browsers": {n: bool(install.browser_exe(n)) for n in ("chrome", "edge", "brave", "opera", "vivaldi", "firefox")},
-                    "dirs": {f: str(d) if (d := ext_dir(f)) else None for f in ("chromium", "firefox")}}
+            return {"app": __version__, "proto": PROTO, "min_ext_proto": MIN_EXT_PROTO, "seen": getattr(m, "ext_seen", {}), "bundled": {f: _ext_version(f) for f in ("chromium", "firefox")}, **{"host": install.HOST_NAME, "id": install.DEV_EXTENSION_ID, "browsers": {n: bool(install.browser_exe(n)) for n in ("chrome", "edge", "brave", "opera", "vivaldi", "firefox")},
+                    "dirs": {f: str(d) if (d := ext_dir(f)) else None for f in ("chromium", "firefox")}}}
         if path == "/api/ext/open" and method == "POST":
             return {"message": open_extension_page(b.get("browser", ""))}
         if path == "/api/ext/register" and method == "POST": return {"registered": list(install.register().keys())}
@@ -147,6 +147,9 @@ class Service:
             security.check_url(q.get("url", ""))
             d = sources.route(q["url"], proxy=m.cfg.get("proxy", "")); p = d.get("probe") or sources.probe_head(d["url"], proxy=m.cfg.get("proxy", ""))
             return {"decision": {k: v for k, v in d.items() if k != "probe"}, "size": (p or {}).get("size"), "name": (p or {}).get("name"), "ranges": (p or {}).get("ranges")}
+        if path == "/api/sessions/revoke" and method == "POST": return m.revoke_sessions()
+        if path == "/api/ext/seen" and method == "POST":
+            m.ext_seen = {"version": str(b.get("version", ""))[:40], "proto": int(b.get("proto") or 1), "browser": str(b.get("browser", ""))[:20], "ts": time.time()}; return {"ok": True}
         if path == "/api/sessions_pending": return {"items": m.sessions_pending()}
         if path == "/api/add" and method == "POST":
             return m.add(b.get("url", ""), b.get("mode", "auto"), b.get("dest_sub"), b.get("priority", 0), b.get("start_at"),
@@ -233,6 +236,12 @@ def pick_folder(start: str) -> str:
           "if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; Write-Output $d.SelectedPath }")
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", ps], capture_output=True, timeout=300, creationflags=0x08000000, env={**os.environ, "SAMORY_START": start})
     return r.stdout.decode("utf-8", "replace").strip()
+
+
+def _ext_version(fam):
+    d = ext_dir(fam)
+    try: return json.loads((d / "manifest.json").read_text(encoding="utf-8")).get("version", "") if d else ""
+    except (OSError, ValueError): return ""
 
 
 def ext_dir(fam):

@@ -10,6 +10,22 @@ Chrome/Edge récents chiffrent leurs cookies pour les autres applications (chiff
 4. Sans autorisation : téléchargement sans session (échoue proprement si le site exige une connexion, avec le message qui renvoie à cette méthode).
 Aucune lecture de la base du navigateur, aucun contournement de protection ni de DRM (`--no-allow-unplayable-formats`).
 
+## Lien collé dans l'application (RC.6)
+Même route que l'extension (`Manager.add`, mêmes clés anti-doublon). Si le site exige une connexion (contrôle anti-robot, 401/403), l'hôte natif prévient l'extension :
+- site **déjà autorisé** (permission `cookies` + liste `sessionSites`, posées par votre clic) → session envoyée, tâche relancée **une seule fois** ;
+- sinon → popup : « Session requise — Autoriser et relancer » (un clic, une fois par site) ;
+- échec malgré la session → message explicite, session effacée, **aucun nouvel essai automatique**.
+
+## Données de session
+- Limitées au site de la tâche (le domaine des cookies est contrôlé côté application) ; jamais envoyées automatiquement à un site non autorisé.
+- Stockées chiffrées pour le compte Windows (DPAPI) dans `secrets.json` (droits privés) ; fichier de cookies temporaire dans `data/ck/`, supprimé dès la fin de yt-dlp.
+- Durées : session en attente ≤ 30 min ; après un échec, en-têtes/identifiants ≤ 10 min, session déjà essayée effacée aussitôt ; fin/annulation/suppression : effacées.
+- Après un arrêt brutal : balayage au démarrage (fichiers `ck/`, secrets orphelins ou périmés) puis toutes les ~30 s.
+- **Révocation immédiate** : popup › Réglages › « Révoquer » (efface tout, retire la permission `cookies`) ou application › Extension › « Révoquer toutes les sessions transmises ».
+
+## Versions et mise à jour coordonnée
+La popup affiche « Application x · Extension y » et signale : application trop ancienne, extension trop ancienne (protocole), ou versions différentes. L'application › Extension affiche la version d'extension connectée et celle fournie. La mise à jour légère de l'application (`SAMORY-App-x64.zip`) remplace aussi les dossiers `extension/chromium` et `extension/firefox` : il suffit ensuite de **recharger** l'extension (⟳ sur la page des extensions). Moteurs inchangés : jamais retéléchargés.
+
 ## Références (connaissances publiques, non revérifiées dans cette session)
 - IDM, Free Download Manager, JDownloader : une extension de navigateur transmet URL, référent et cookies à l'application ; l'application ne lit pas elle-même le profil du navigateur.
 - Video DownloadHelper : extension de détection + application native compagnon (messagerie native) pour le traitement.

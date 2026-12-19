@@ -402,6 +402,14 @@ async function pExt(p) {
   p.append(...head(t("nav_ext", "Extension"), "SAMORY est déjà relié à vos navigateurs ; un seul geste est exigé par le navigateur lui-même."));
   const info = await api("/api/ext/info"), msg = h("div", { class: "hint", style: "color:var(--ink)" });
   const names = [["chrome", "Chrome"], ["edge", "Edge"], ["brave", "Brave"], ["opera", "Opera"], ["vivaldi", "Vivaldi"], ["firefox", "Firefox"]];
+  const seen = info.seen || {}, bund = info.bundled.chromium || info.bundled.firefox || "";
+  const verdict = !seen.version ? "Aucune extension connectée pour l'instant (ouvrez la popup de l'extension)." : (seen.proto || 1) < info.min_ext_proto ? "Extension incompatible : rechargez-la depuis le dossier fourni (version à jour ci-dessous)." : seen.version !== info.app ? `Versions différentes : l'application est en ${info.app}, l'extension en ${seen.version}. Rechargez l'extension (le dossier est déjà à jour avec l'application) — aucun moteur n'est retéléchargé.` : "Application et extension sont à la même version.";
+  p.append(h("div", { class: "cards" }, card("Versions et sessions",
+    h("div", { class: "mono", text: `Application ${info.app} · protocole ${info.proto}` }),
+    h("div", { class: "mono", text: `Extension connectée : ${seen.version ? seen.version + (seen.browser ? " (" + seen.browser + ")" : "") : "—"} · fournie avec l'application : ${bund || "—"}` }),
+    h("div", { class: "hint", style: "color:var(--ink-2);font-size:13px", text: verdict }),
+    h("div", { class: "hint", text: "Sessions transmises par l'extension : chiffrées pour votre compte Windows, limitées au site demandé, effacées à la fin de la tâche, 10 min après un échec, ou à tout moment ci-dessous." }),
+    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => run(async () => toast(`Sessions effacées : ${(await post("/api/sessions/revoke", {})).revoked}`)) }, "Révoquer toutes les sessions transmises")))));
   p.append(h("div", { class: "cards" }, card(t("ext_title", "Installation guidée"), h("div", { class: "hint", style: "color:var(--ink-2);font-size:13px", text: t("ext_steps") }),
     h("div", { class: "actions" }, names.map(([k, l]) => h("button", { class: "btn", disabled: !info.browsers[k], title: info.browsers[k] ? "" : "Navigateur non détecté", onclick: async () => { try { const r = await post("/api/ext/open", { browser: k }); try { await navigator.clipboard.writeText(r.message); } catch (e) {} msg.textContent = k === "firefox" ? t("ext_do_firefox") : t("ext_do"); } catch (e) { msg.textContent = e.message; msg.style.color = "var(--bad)"; } } }, l))), msg,
     h("div", { class: "mono muted", text: `${t("ext_host", "Hôte natif")} : ${info.host} · ID : ${info.id}` }),

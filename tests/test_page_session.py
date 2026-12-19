@@ -36,12 +36,12 @@ def fake(mgr, tmp_path):
 
 
 def test_video_with_extension_session_no_browser_access(fake):
-    m = fake; before = set(glob.glob(os.path.join(tempfile.gettempdir(), "samory-ck-*")))
+    m = fake; before = set(glob.glob(str(__import__("samory").paths.home() / "ck" / "*")))
     r = m.add(URL, mode="video", jar=JAR, title="Ma vidéo – page"); jid = r["id"]
     assert "secret-sid" not in str(m.view(m.jobs[jid]))                       # jamais exposé à l'interface
     j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] in ("done", "error") and v, 30)
     assert j["status"] == "done" and j["title"] == "Ma vidéo", j              # le titre réel remplace le nom d'affichage
-    assert set(glob.glob(os.path.join(tempfile.gettempdir(), "samory-ck-*"))) == before      # fichier temporaire supprimé
+    assert set(glob.glob(str(__import__("samory").paths.home() / "ck" / "*"))) == before      # fichier temporaire supprimé
     assert "secret-sid" not in (pathlib.Path(m.spath).read_text(encoding="utf-8") if os.path.exists(m.spath) else "")      # secrets retirés en fin de job
 
 
@@ -72,3 +72,39 @@ def test_pending_sessions_then_attach_once(fake):
 def test_host_commands_validate():
     from samory import host
     assert host.handle({"cmd": "job_session", "job": "../x", "jar": []}, client_factory=lambda: object())["ok"] is False
+
+
+def test_session_lifecycle_ttl_revoke_crash(fake, tmp_path):
+    import json as _j, time as _t
+    from samory import paths, store
+    m = fake
+    jid = m.add(URL, mode="video", headers={"Referer": "https://www.youtube.com/"})["id"]; wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == jid)["status"] == "error", 30)
+    sec = lambda: store.read(m.spath, {})
+    assert "exp" in sec()[jid]                                   # échec : conservation bornée (10 min)
+    m.attach_session(jid, JAR); assert "secret-sid" not in pathlib.Path(m.spath).read_text(encoding="utf-8") or os.name != "nt"
+    m.jobs[jid]["status"] = "error"
+    assert m.revoke_sessions()["revoked"] >= 0 and "jar" not in sec().get(jid, {})        # révocation immédiate
+    store.update(m.spath, {}, lambda s: (s.setdefault(jid, {}).update({"jar": "x", "jar_exp": _t.time() - 5}), s)[1], private=True)
+    m.sweep_sessions(); assert "jar" not in sec().get(jid, {})                              # jar périmé
+    store.update(m.spath, {}, lambda s: (s.update({"fantome": {"headers": {}, "jar": "x"}}), s)[1], private=True)
+    ck = paths.home() / "ck"; ck.mkdir(exist_ok=True); (ck / "ck-orphan.txt").write_text("x")      # reste d'un arrêt brutal
+    m.sweep_sessions(startup=True)
+    assert "fantome" not in sec() and not list(ck.iterdir())
+
+
+def test_retry_once_then_clear_message(fake):
+    m = fake; jid = m.add(URL, mode="video")["id"]; wait_for(lambda: next(x for x in m.state()["jobs"] if x["id"] == jid)["status"] == "error", 30)
+    m.attach_session(jid, [{**JAR[0], "value": "faux"}])
+    j = wait_for(lambda: (v := next(x for x in m.state()["jobs"] if x["id"] == jid)) and v["status"] == "error" and v["error"].startswith("La session transmise") and v, 30)
+    from samory.manager import store as st
+    assert "jar" not in st.read(m.spath, {}).get(jid, {}) and m.sessions_pending() == []   # session déjà essayée effacée, aucun nouvel essai
+
+
+def test_manual_and_extension_add_are_equivalent(mgr):
+    a = mgr.add("https://example.org/v/clip.mp4", mode="auto"); b = mgr.add("https://example.org/v/clip.mp4", mode="auto", title="Page", jar=None)
+    assert b.get("duplicate") and a["engine"] == b["engine"] and a["mode"] == b["mode"]        # même route, même clé : pas de doublon selon l'origine de l'ajout
+
+
+def test_compat_constants():
+    from samory.manager import PROTO, MIN_EXT_PROTO
+    assert PROTO >= MIN_EXT_PROTO >= 1

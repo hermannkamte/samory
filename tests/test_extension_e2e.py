@@ -56,3 +56,6 @@ def test_chromium_extension_end_to_end(origin, home, tmp_path):
     gj = s["gated_job"]                                                    # tâche lancée depuis l'application : refus 403 -> l'hôte prévient l'extension -> session envoyée -> reprise
     assert gj["status"] == "done", (gj, s.get("gated_first"))
     assert s["gated_first"] in ("error", "queued", "active") and any("SID=GATE" in (hd.get("Cookie") or "") for m_, p, hd in origin.requests if p == "/v/gated.mp4")
+    assert len(s["foreign"]["need"]) == 1 and s["foreign"]["need"][0]["host"] == "example.org"       # jamais d'envoi vers un site non autorisé
+    assert s["ping_ver"]["proto"] >= 2 and s["ping_ver"]["version"]
+    assert s["revoke"]["ok"]

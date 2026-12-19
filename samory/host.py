@@ -5,9 +5,10 @@ import json, struct, sys, threading, time
 from . import __version__
 from .service import find_running, spawn_headless
 from . import security
+from .manager import PROTO, MIN_EXT_PROTO
 
 MAX_IN = 8 * 1024 * 1024
-CMDS = {"ping", "add", "add_many", "state", "job", "queue_pause", "config", "probe", "set_config", "duplicate", "sessions_pending", "job_session"}
+CMDS = {"ping", "add", "add_many", "state", "job", "queue_pause", "config", "probe", "set_config", "duplicate", "sessions_pending", "job_session", "revoke_sessions"}
 CFG_KEYS = {"economy_mode", "network_profile", "speed_limit_kbps"}       # seuls réglages modifiables depuis le navigateur
 _out = threading.Lock()
 
@@ -34,12 +35,16 @@ def handle(msg: dict, client_factory=None) -> dict:
         return {"ok": False, "error": "commande inconnue"}
     if cmd == "ping" and msg.get("no_start"):
         c = find_running()
-        return {"ok": True, "version": __version__, "service": bool(c)}
+        return {"ok": True, "version": __version__, "service": bool(c), "proto": PROTO, "min_ext_proto": MIN_EXT_PROTO}
     c = (client_factory or (lambda: find_running() or spawn_headless()))()
     if not c:
         return {"ok": False, "error": "service SAMORY indisponible (installé ? voir docs/INSTALL.md)"}
     try:
-        if cmd == "ping": return {"ok": True, "version": __version__, "service": True}
+        if cmd == "ping":
+            if msg.get("ext"):
+                try: c.post("/api/ext/seen", {"version": msg.get("ext"), "proto": msg.get("proto") or 1, "browser": msg.get("browser", "")})
+                except Exception: pass
+            return {"ok": True, "version": __version__, "service": True, "proto": PROTO, "min_ext_proto": MIN_EXT_PROTO}
         if cmd == "state":
             s = c.get("/api/state")
             return {"ok": True, "counts": s["counts"], "speed": s["speed"], "caps": s["caps"], "queue_paused": s["queue_paused"],
@@ -58,6 +63,7 @@ def handle(msg: dict, client_factory=None) -> dict:
         if cmd == "duplicate":
             from urllib.parse import quote
             return {"ok": True, **c.get("/api/duplicate?url=" + quote(security.check_url(msg.get("url", "")), safe=""))}
+        if cmd == "revoke_sessions": return {"ok": True, **c.post("/api/sessions/revoke", {})}
         if cmd == "sessions_pending": return {"ok": True, **c.get("/api/sessions_pending")}
         if cmd == "job_session":
             if not re.fullmatch(r"[0-9a-f]{10}", str(msg.get("job", ""))): return {"ok": False, "error": "identifiant refusé"}

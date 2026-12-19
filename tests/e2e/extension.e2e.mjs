@@ -59,6 +59,9 @@ try {
   const ga = await native({ cmd: "add", url: cfg.gatedPage, mode: "video" });
   for (let i = 0; i < 240; i++) { out.gated_state = await native({ cmd: "state" }); const j = (out.gated_state.jobs || []).find((x) => x.url === cfg.gatedPage); if (j) { if (!out.steps.gated_first && j.status === "error") out.steps.gated_first = "error"; if (j.status === "done") { out.steps.gated_job = j; break; } } await sleep(250); }
   if (!out.steps.gated_first) out.steps.gated_first = "queued";
+  out.steps.foreign = await sw.evaluate(() => serveSessions([{ id: "0123456789", url: "http://example.org/v" }]));      // site non autorisé : aucune session envoyée
+  out.steps.ping_ver = await native({ cmd: "ping", ext: "9.9.9", proto: 2, browser: "chromium" });
+  out.steps.revoke = await sw.evaluate(() => revokeAll());
   const want = ["m1.bin", "m2.bin", "cookie.bin"];
   for (let i = 0; i < 80; i++) { out.final = await native({ cmd: "state" }); const J = out.final.jobs || []; if (want.every((w) => J.some((j) => j.url.endsWith(w) && ["done", "error"].includes(j.status)))) break; await sleep(250); }       // attente par interrogation : les trois téléchargements sont terminés (la requête avec cookie a donc eu lieu)
 } catch (e) { out.error = String(e && e.stack || e); }

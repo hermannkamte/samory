@@ -38,6 +38,7 @@ def _env():
 
 MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Sans fermer le navigateur : connectez-vous dans le navigateur, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo » (autorisation du site demandée une fois)."
 MSG_DENIED = "La plateforme demande une connexion (accès refusé 401/403). Sans fermer le navigateur : connectez-vous dans le navigateur, puis autorisez le site dans l'extension SAMORY (bandeau « Session requise »)."
+MSG_RETRIED = "La session transmise par l'extension n'a pas suffi (compte non connecté, vérification supplémentaire du site ou contenu non accessible avec ce compte). Aucun nouvel essai automatique : connectez-vous au site dans le navigateur, puis relancez manuellement."
 _COOKIES = "Impossible de lire la session du navigateur choisi"
 MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
 MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
@@ -47,7 +48,7 @@ MSG_COOKIES_PROFILE = _COOKIES + " : profil ou navigateur introuvable. Choisisse
 
 def classify(msg: str) -> str:
     """Famille d'erreur pour l'interface : « auth » (connexion requise) ou « cookies » (lecture de la session impossible)."""
-    return "cookies" if (msg or "").startswith(_COOKIES) else "auth" if (msg or "").startswith((MSG_AUTH[:40], MSG_DENIED[:40])) else ""
+    return "cookies" if (msg or "").startswith(_COOKIES) else "auth" if (msg or "").startswith((MSG_AUTH[:40], MSG_DENIED[:40], MSG_RETRIED[:40])) else ""
 
 
 def hint(msg: str, cmd=None, deno=None) -> str:
@@ -148,7 +149,9 @@ class YtdlpEngine:
         cf = ""
         if job.get("jar"):
             import tempfile
-            fd, cf = tempfile.mkstemp(prefix="samory-ck-", suffix=".txt")           # 0600 ; supprimé dès la fin de yt-dlp
+            from .. import paths
+            ck = paths.home() / "ck"; ck.mkdir(exist_ok=True)
+            fd, cf = tempfile.mkstemp(prefix="ck-", suffix=".txt", dir=str(ck))      # dossier dédié (0600) : balayé au démarrage même après un arrêt brutal ; supprimé dès la fin de yt-dlp
             with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f: f.write(security.netscape(job["jar"]))
             job = {**job, "_cf": cf}
         try:

@@ -1,6 +1,6 @@
 """Noyau : file d'attente, ordonnancement, moteurs, plafonds, doublons, historique. Aucune dépendance à l'interface."""
-import re, os, threading, time, uuid, urllib.parse, pathlib
-from . import __version__, browsers, config, paths, security, sources, store
+import re, os, json, threading, time, uuid, urllib.parse, pathlib
+from . import __version__, browsers, config, paths, secret, security, sources, store
 from .engines import ytdlp
 from .engines.aria2 import Aria2Engine
 from .engines.ytdlp import YtdlpEngine
@@ -10,6 +10,10 @@ from .usage import Usage
 
 ACTIVE = ("starting", "active")
 FINAL = ("done", "error", "cancelled")
+PROTO = 2                 # version du protocole application <-> extension
+MIN_EXT_PROTO = 1         # en dessous : extension incompatible
+JAR_WAIT = 1800           # une session transmise attend au plus 30 min dans la file
+ERR_KEEP = 600            # après un échec, en-têtes/identifiants ne sont gardés que 10 min (le temps d'une reprise)
 PERSIST = ("id", "url", "kind", "engine", "mode", "dest", "status", "priority", "start_at", "title", "total", "done", "error",
            "created", "finished", "path", "filename", "checksum", "est_size", "reason", "key", "category", "uploaded", "elapsed", "quality", "fmt", "log", "cookies")
 
@@ -64,6 +68,8 @@ class Manager:
             if j["status"] in ACTIVE:
                 j["status"] = "queued"; j["reason"] = "reprise après redémarrage"
             j.setdefault("speed", 0); j.setdefault("conns", 0); j.setdefault("eta", None)
+        self.ext_seen = {}
+        self.sweep_sessions(startup=True)          # reste d'un arrêt brutal : fichiers de session et secrets périmés supprimés dès le démarrage
 
     # ── cycle de vie ────────────────────────────────────────────────────
     def start(self):
@@ -143,7 +149,7 @@ class Manager:
             self.jobs[j["id"]] = j
             self._log(j, "Ajouté — " + d["reason"])
             if headers or auth or jar:
-                store.update(self.spath, {}, lambda s: (s.update({j["id"]: {"headers": headers, "auth": auth or {}, "jar": jar}}), s)[1], private=True)
+                store.update(self.spath, {}, lambda s: (s.update({j["id"]: {"headers": headers, "auth": auth or {}, **({"jar": secret.protect(json.dumps(jar)), "jar_exp": time.time() + JAR_WAIT} if jar else {})}}), s)[1], private=True)
             if jar: self._log(j, f"Session du navigateur transmise par l'extension ({len(jar)} cookies, ce site uniquement)")
             self.dirty = True
             self._persist(force=True)
@@ -179,9 +185,40 @@ class Manager:
             j = self._get(jid); jar = security.check_jar(jar, j["url"])
             if not jar: raise security.Rejected("aucun cookie reçu pour ce site")
             j["jar_tried"] = True; j["cookies"] = ""
-            store.update(self.spath, {}, lambda s: (s.setdefault(jid, {}).update({"jar": jar}), s)[1], private=True)
+            store.update(self.spath, {}, lambda s: (s.setdefault(jid, {}).update({"jar": secret.protect(json.dumps(jar)), "jar_exp": time.time() + JAR_WAIT}), s)[1], private=True)
             self._log(j, f"Session du navigateur transmise par l'extension ({len(jar)} cookies, ce site uniquement)")
         self.resume(jid)
+
+    def sweep_sessions(self, startup=False):
+        """Supprime les données de session devenues inutiles : tâche terminée/annulée/disparue, délai dépassé, fichiers temporaires orphelins."""
+        now = time.time(); ck = paths.home() / "ck"
+        def fn(sec):
+            for jid in list(sec):
+                e, j = sec[jid], self.jobs.get(jid)
+                if not isinstance(e, dict) or j is None or j["status"] in ("done", "cancelled"): sec.pop(jid, None); continue
+                if e.get("jar") and e.get("jar_exp", 0) and e["jar_exp"] < now: e.pop("jar", None); e.pop("jar_exp", None)
+                if e.get("exp") and e["exp"] < now: sec.pop(jid, None)
+            return sec
+        with self.lock: store.update(self.spath, {}, fn, private=True)
+        if ck.is_dir():
+            for f in ck.iterdir():
+                try:
+                    if startup or now - f.stat().st_mtime > 3600: f.unlink()
+                except OSError: pass
+
+    def revoke_sessions(self):
+        """Révocation immédiate : toutes les sessions transmises par l'extension sont effacées ; les tâches concernées pourront redemander."""
+        def fn(sec):
+            n = 0
+            for e in sec.values():
+                if isinstance(e, dict) and "jar" in e: e.pop("jar", None); e.pop("jar_exp", None); n += 1
+                if isinstance(e, dict) and isinstance(e.get("headers"), dict): e["headers"] = {k: v for k, v in e["headers"].items() if k.lower() != "cookie"}
+            self._revoked = n; return sec
+        with self.lock:
+            store.update(self.spath, {}, fn, private=True)
+            for j in self.jobs.values(): j["jar_tried"] = False
+        self.sweep_sessions(startup=True)
+        return {"revoked": getattr(self, "_revoked", 0)}
 
     def resume(self, jid, cookies=None):
         """cookies : navigateur[:profil] choisi explicitement par l'utilisateur pour CE téléchargement (consentement) ; None = inchangé."""
@@ -250,6 +287,16 @@ class Manager:
 
     def set_queue_paused(self, v: bool): self.queue_paused = bool(v)
 
+    def _expire_secrets(self, jid, drop_jar):
+        """Après un échec : la session déjà essayée est effacée tout de suite ; le reste n'est gardé que le temps d'une reprise (10 min)."""
+        def fn(sec):
+            e = sec.get(jid)
+            if isinstance(e, dict):
+                if drop_jar: e.pop("jar", None); e.pop("jar_exp", None)
+                e["exp"] = time.time() + ERR_KEEP
+            return sec
+        store.update(self.spath, {}, fn, private=True)
+
     def _drop_secrets(self, jid):
         store.update(self.spath, {}, lambda s: (s.pop(jid, None), s)[1], private=True)      # retourner le dictionnaire entier : retourner la valeur retirée remplaçait TOUT le fichier (secrets des autres téléchargements perdus)
 
@@ -260,6 +307,7 @@ class Manager:
             try:
                 self.tick(); n += 1
                 if n % 2 == 0: self._persist(); self.usage.flush()
+                if n % 30 == 0: self.sweep_sessions()
             except Exception as e:                      # la boucle ne doit jamais mourir
                 self.last_error = security.redact(str(e))
 
@@ -302,6 +350,9 @@ class Manager:
             j = self.jobs.get(jid); eff = config.effective(self.cfg)
             if not j or j["status"] != "starting": return
             job = dict(j); job.update(store.read(self.spath, {}).get(jid, {}))
+            if isinstance(job.get("jar"), str):
+                try: job["jar"] = json.loads(secret.unprotect(job["jar"]) or "[]")
+                except ValueError: job["jar"] = []
         try:
             os.makedirs(job["dest"], exist_ok=True)
             if job["engine"] == "aria2" and job["kind"] == "http":     # taille/nom réels + détection « déjà présent » (économie de données)
@@ -350,8 +401,8 @@ class Manager:
         self.dirty = True
         if st["state"] == "done": self._finish(j, st)
         elif st["state"] == "error":
-            j["status"] = "error"; j["error"] = st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"; self._log(j, "Erreur : " + st["error"])
-            eng.forget(self.handles.pop(jid, ""))      # secrets conservés : une reprise (nouvelle session, nouvel essai) en a besoin ; retirés à la fin, à l'annulation ou à la suppression
+            j["status"] = "error"; j["error"] = ytdlp.MSG_RETRIED if (j.get("jar_tried") and ytdlp.classify(st["error"]) == "auth") else st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"; self._log(j, "Erreur : " + j["error"])
+            eng.forget(self.handles.pop(jid, "")); self._expire_secrets(jid, bool(j.get("jar_tried")))      # secrets conservés : une reprise (nouvelle session, nouvel essai) en a besoin ; retirés à la fin, à l'annulation ou à la suppression
         elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
 
     def _finish(self, j, st, already=False):
