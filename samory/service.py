@@ -99,9 +99,6 @@ class Service:
             allowed = set(config.DEFAULTS) - {"migrated_v3"}
             if "ui" in b and not isinstance(b["ui"], dict): raise security.Rejected("réglage ui invalide")
             new = dict(m.cfg)
-            if "cookies_from_browser" in b:
-                try: b = {**b, "cookies_from_browser": browsers.valid_spec(b["cookies_from_browser"])}
-                except ValueError as ex: raise security.Rejected(str(ex))
             for k, v in b.items():
                 if k in allowed:
                     if k == "proxy_pass" and v == "***": continue
@@ -114,7 +111,7 @@ class Service:
             if n not in LEGAL_DOCS: raise KeyError(n)
             f = paths.legal_dir() / n
             return {"name": n, "text": f.read_text(encoding="utf-8") if f.exists() else "Document non fourni avec cette installation."}
-        if path == "/api/browsers": return {"browsers": browsers.detect(), "current": m.cfg.get("cookies_from_browser", "")}
+        if path == "/api/browsers": return {"browsers": browsers.detect(), "current": ""}
         if path == "/api/ticket" and method == "POST":
             now = time.time(); self.tickets = {k: v for k, v in self.tickets.items() if v > now}
             tk = secrets.token_urlsafe(24); self.tickets[tk] = now + 30; return {"ticket": tk}
@@ -171,7 +168,6 @@ class Service:
             elif act == "resume":
                 try: m.resume(jid, b.get("cookies") if "cookies" in b else None)
                 except ValueError as ex: raise security.Rejected(str(ex))
-                if b.get("remember") and b.get("cookies"): config.save({**m.cfg, "cookies_from_browser": browsers.valid_spec(b["cookies"])}); m.reload_config({**m.cfg, "cookies_from_browser": browsers.valid_spec(b["cookies"])})
             elif act in ("pause", "cancel"): getattr(m, act)(jid)
             else: raise KeyError(act)
             return {"ok": True}
@@ -210,15 +206,15 @@ def diagnostic(m, url="", cookies="") -> str:
         if y.cmd:
             from .engines.ytdlp import _env
             from .engines.base import which
-            args = list(y.cmd) + ["--ignore-config", "--encoding", "utf-8", "-v", "-F", "--no-playlist", "--socket-timeout", "20"]
             js = which("deno", m.cfg.get("deno_path", ""))
+            args = list(y.cmd) + ["--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--encoding", "utf-8", "-v", "--no-playlist", "--simulate"]      # commande de référence : aucune session, aucun proxy
             if js: args += ["--js-runtimes", f"deno:{js}"]
-            try: cb = browsers.valid_spec(cookies or next((j.get("cookies") for j in sorted(m.jobs.values(), key=lambda j: -j["created"]) if j.get("cookies")), "") or m.cfg.get("cookies_from_browser"))
-            except ValueError: cb = ""
-            if cb: args += ["--cookies-from-browser", cb]; L.append(f"(session navigateur testée : {cb})")
+            L.append("Commande de référence (sans cookies, sans proxy) : " + " ".join(args[len(y.cmd):]) + " -- <url>")
+            px = m.cfg.get("proxy", "")
+            L.append("Proxy configuré dans SAMORY : " + (urllib.parse.urlsplit(px).netloc.split("@")[-1] if px else "aucun") + (" — appliqué à yt-dlp et aria2 ; à retirer si la plateforme refuse cette adresse" if px else ""))
             try:
                 r = subprocess.run(args + ["--", url], capture_output=True, timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
-                L += ["", f"— yt-dlp -v -F (code {r.returncode}) —"] + (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()[-60:]
+                L += ["", f"— yt-dlp référence (code {r.returncode}) —"] + (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()[-60:]
             except Exception as ex: L += ["", f"— yt-dlp : {ex} —"]
     return security.redact("\n".join(L))
 

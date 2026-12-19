@@ -36,12 +36,12 @@ def _env():
     return e
 
 
-MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Sans fermer le navigateur : connectez-vous dans le navigateur, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo » (autorisation du site demandée une fois)."
-MSG_DENIED = "La plateforme demande une connexion (accès refusé 401/403). Sans fermer le navigateur : connectez-vous dans le navigateur, puis autorisez le site dans l'extension SAMORY (bandeau « Session requise »)."
+MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). En option, sans fermer le navigateur : connectez-vous dans le navigateur, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo » (autorisation du site demandée une fois)."
+MSG_DENIED = "La plateforme demande une connexion (accès refusé 401/403). En option, sans fermer le navigateur : connectez-vous dans le navigateur, puis autorisez le site dans l'extension SAMORY (bandeau « Session requise »)."
 MSG_RETRIED = "La session transmise par l'extension n'a pas suffi (compte non connecté, vérification supplémentaire du site ou contenu non accessible avec ce compte). Aucun nouvel essai automatique : connectez-vous au site dans le navigateur, puis relancez manuellement."
 _COOKIES = "Impossible de lire la session du navigateur choisi"
-MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
-MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
+MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). En option, sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
+MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. En option, sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
 MSG_COOKIES_PROTECTED = _COOKIES + " : ce navigateur chiffre ses cookies pour les autres applications (protection de Chrome/Edge récents). Ce n'est pas contourné : envoyez la vidéo depuis l'extension SAMORY (la session est transmise avec votre accord, par l'API officielle des extensions)."
 MSG_COOKIES_PROFILE = _COOKIES + " : profil ou navigateur introuvable. Choisissez un profil existant dans la liste, puis relancez."
 
@@ -132,7 +132,7 @@ class YtdlpEngine:
         if self.cfg.get("proxy"):
             c += ["--proxy", self.cfg["proxy"]]
         if job.get("_cf"): c += ["--cookies", job["_cf"]]      # session fournie par l'extension : aucune lecture de la base du navigateur, navigateur ouvert possible
-        try: cb = "" if job.get("_cf") else browsers.valid_spec(job.get("cookies") or self.cfg.get("cookies_from_browser"))      # opt-in explicite, par téléchargement ou mémorisé ; jamais de fichier de cookies manipulé
+        try: cb = "" if job.get("_cf") else browsers.valid_spec(job.get("cookies"))      # uniquement si l'utilisateur l'a demandé pour CETTE tâche ; aucun réglage global
         except ValueError: cb = ""
         if cb: c += ["--cookies-from-browser", cb]
         for k, v in security.check_headers(job.get("headers")).items():
@@ -164,7 +164,7 @@ class YtdlpEngine:
             raise
         with self._lock:
             self._n += 1; h = f"yt{self._n}"
-            run = self.runs[h] = _Run(proc); run.cf = cf
+            run = self.runs[h] = _Run(proc); run.cf = cf; run.cmdline = security.redact(" ".join(a for a in proc.args if isinstance(a, str)) if isinstance(proc.args, list) else str(proc.args))
         threading.Thread(target=self._read, args=(run,), daemon=True).start()
         return h
 
@@ -222,7 +222,8 @@ class YtdlpEngine:
         else:
             errs = [l for l in run.log if "ERROR" in l] or run.log
             st["state"] = "error"; st["phase"] = "erreur"
-            st["error"] = security.redact(hint(errs[-1] if errs else f"code {rc}", self.cmd, which("deno", self.cfg.get("deno_path", ""))))[:300]
+            st["error"] = security.redact(hint(errs[-1] if errs else f"code {rc}", self.cmd, which("deno", self.cfg.get("deno_path", ""))))[:500]
+            st["raw"] = security.redact(" | ".join(run.log[-6:]))[:900]       # sortie d'origine du moteur, consultable dans le journal
         return st
 
     def stop(self, h: str):
@@ -236,6 +237,8 @@ class YtdlpEngine:
     pause = stop
     cancel = stop
 
+    def cmdline(self, h): return getattr(self.runs.get(h), "cmdline", "")
+
     def forget(self, h): self.runs.pop(h, None)
 
     def shutdown(self):
@@ -248,13 +251,13 @@ class YtdlpEngine:
         js = which("deno", self.cfg.get("deno_path", ""))
         if js: args += ["--js-runtimes", f"deno:{js}"]
         if self.cfg.get("proxy"): args += ["--proxy", self.cfg["proxy"]]
-        try: cb = browsers.valid_spec(cookies or self.cfg.get("cookies_from_browser"))
+        try: cb = browsers.valid_spec(cookies)
         except ValueError: cb = ""
         if cb: args += ["--cookies-from-browser", cb]
         r = subprocess.run(args + ["--", url], capture_output=True, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=_env())
         if r.returncode != 0:
             err = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["échec de l'analyse"])[-1]
-            raise security.Rejected(security.redact(hint(err, self.cmd, js))[:300])
+            raise security.Rejected(security.redact(hint(err, self.cmd, js))[:500])
         j = json.loads(r.stdout.decode("utf-8", "replace"))
         fs = j.get("formats") or []
         heights = sorted({f["height"] for f in fs if f.get("height") and f.get("vcodec") not in (None, "none")}, reverse=True)

@@ -68,6 +68,7 @@ class Manager:
             if j["status"] in ACTIVE:
                 j["status"] = "queued"; j["reason"] = "reprise après redémarrage"
             j.setdefault("speed", 0); j.setdefault("conns", 0); j.setdefault("eta", None)
+            if j.get("cookies") and j["status"] != "done": j["cookies"] = ""      # accord donné avant la mise à jour : périmé, nouvel essai sans session
         self.ext_seen = {}
         self.sweep_sessions(startup=True)          # reste d'un arrêt brutal : fichiers de session et secrets périmés supprimés dès le démarrage
 
@@ -156,7 +157,7 @@ class Manager:
             return self.view(j)
 
     def _log(self, j, text):
-        j.setdefault("log", []).append([round(time.time()), security.redact(str(text))[:300]]); del j["log"][:-60]
+        j.setdefault("log", []).append([round(time.time()), security.redact(str(text))[:900]]); del j["log"][:-60]
 
     def _get(self, jid):
         j = self.jobs.get(jid)
@@ -372,12 +373,14 @@ class Manager:
                 raise EngineError(f"moteur {job['engine']} indisponible")
             h = eng.start(job, eff)
             with self.lock:
+                if hasattr(eng, "cmdline"): self._log(j, "Commande : " + eng.cmdline(h)[:700])      # comparable à une exécution directe du moteur
                 if j["status"] != "starting":          # annulé pendant le lancement
                     eng.cancel(h); return
                 self.handles[jid] = h; j["status"] = "active"; self.base[jid] = j.get("done", 0); j["_t0"] = time.time()
         except Exception as e:
             with self.lock:
                 j["status"] = "error"; j["error"] = security.redact(str(e))[:200]; j["finished"] = time.time(); self._log(j, "Erreur : " + j["error"])
+            if st.get("raw"): self._log(j, "Sortie d'origine du moteur : " + st["raw"])
 
     def _poll(self, j, eff):
         jid = j["id"]; eng = self.engines[j["engine"]]
@@ -402,6 +405,7 @@ class Manager:
         if st["state"] == "done": self._finish(j, st)
         elif st["state"] == "error":
             j["status"] = "error"; j["error"] = ytdlp.MSG_RETRIED if (j.get("jar_tried") and ytdlp.classify(st["error"]) == "auth") else st["error"]; j["finished"] = time.time(); j["speed"] = 0; j["phase"] = "erreur"; self._log(j, "Erreur : " + j["error"])
+            if st.get("raw"): self._log(j, "Sortie d'origine du moteur : " + st["raw"])
             eng.forget(self.handles.pop(jid, "")); self._expire_secrets(jid, bool(j.get("jar_tried")))      # secrets conservés : une reprise (nouvelle session, nouvel essai) en a besoin ; retirés à la fin, à l'annulation ou à la suppression
         elif st["state"] == "paused" and j["status"] == "active": j["status"] = "paused"
 

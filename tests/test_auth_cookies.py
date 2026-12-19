@@ -83,10 +83,9 @@ def test_api_browsers_resume_and_remember(fake, tmp_path):
         jid = fake.add("https://www.youtube.com/watch?v=q", mode="video"); jid = jid["id"] if isinstance(jid, dict) else jid
         wait_for(lambda: next(x for x in fake.state()["jobs"] if x["id"] == jid)["status"] == "error", 30)
         with pytest.raises(Exception): c.post(f"/api/job/{jid}/resume", {"cookies": "chrome; calc"})
-        c.post(f"/api/job/{jid}/resume", {"cookies": "firefox:p1", "remember": True})
-        assert c.get("/api/config")["cookies_from_browser"] == "firefox:p1"                          # mémorisé seulement sur demande
+        c.post(f"/api/job/{jid}/resume", {"cookies": "firefox:p1"})
+        assert "cookies_from_browser" not in c.get("/api/config")                                  # plus aucun réglage global de cookies
         wait_for(lambda: next(x for x in fake.state()["jobs"] if x["id"] == jid)["status"] == "done", 30)
-        with pytest.raises(Exception): c.post("/api/config", {"cookies_from_browser": "x:y:z"})
     finally: s.httpd.shutdown()
 
 

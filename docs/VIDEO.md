@@ -3,7 +3,10 @@
 ## Cause du blocage
 Chrome/Edge récents chiffrent leurs cookies pour les autres applications (chiffrement lié à l'application, DPAPI) ; un navigateur ouvert verrouille en plus sa base. yt-dlp (`--cookies-from-browser`) ne peut donc pas les lire : il faut fermer le navigateur, et même fermé, Chrome/Edge peuvent refuser. Ce n'est pas contourné.
 
-## Solution retenue (autorisée, navigateur ouvert)
+## Principe (RC.7)
+SAMORY lance yt-dlp comme vous le feriez à la main : `--ignore-config --no-playlist`, runtime JavaScript (deno), formats `bv*+ba/b`, **sans cookies**. Les cookies ne sont qu'une option explicite par tâche. Pour comparer : journal de la tâche → ligne « Commande : … » ; Diagnostic → « Commande de référence » (`--no-cookies --no-cookies-from-browser --simulate`). Un **proxy** configuré dans SAMORY s'applique à yt-dlp : s'il est refusé par la plateforme, le retirer (Réglages › Réseau).
+
+## Solution retenue (si la plateforme exige une connexion) (autorisée, navigateur ouvert)
 1. L'utilisateur est connecté dans son navigateur, ouvre la page, clique sur l'extension → **« Télécharger cette vidéo »** (ou menu contextuel).
 2. L'extension demande, une fois par site, la permission optionnelle `cookies` ; si elle est accordée, elle lit **les cookies de ce site** avec l'API officielle `cookies.getAll` et les passe à SAMORY par la messagerie native, avec l'URL et le titre de la page.
 3. SAMORY valide (domaine = site visé, ≤ 400 cookies), garde la session dans `secrets.json` (droits privés), écrit un fichier Netscape **temporaire** pour `yt-dlp --cookies`, le supprime à la fin du processus et retire le secret en fin de tâche.

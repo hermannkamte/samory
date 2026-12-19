@@ -23,7 +23,6 @@ DEFAULTS = {
     "browser": {"intercept": True, "min_size_mb": 1, "disabled_sites": [], "extensions": []},
     "migrated_v3": False,
     "first_run_done": False,
-    "cookies_from_browser": "",
     "ui": {},                              # préférences d'interface (largeurs de colonnes, panneaux, menu latéral)
     "deno_path": "",
 }
@@ -38,6 +37,7 @@ def load() -> dict:
             cfg[k].update(v)
         else:
             cfg[k] = v
+    cfg.pop("cookies_from_browser", None)            # ancien réglage persistant (RC.1-RC.6) : plus jamais appliqué à tous les téléchargements
     cfg["proxy_pass"] = secret.unprotect(cfg.get("proxy_pass", ""))      # en mémoire : clair ; sur disque : protégé (DPAPI sous Windows)
     return cfg
 

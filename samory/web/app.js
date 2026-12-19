@@ -386,17 +386,15 @@ function pSet(p) {
   const th = h("select", { class: "inp" }, [["auto", "Auto"], ["light", "Clair"], ["dark", "Sombre"]].map(([k, v]) => h("option", { value: k, selected: (CFG.theme || "auto") === k, text: t("th_" + k, v) })));
   const dir = h("input", { class: "inp", value: CFG.output_dir }), mc = h("input", { class: "inp", type: "number", min: 1, max: 10, value: CFG.max_concurrent }), cn = h("input", { class: "inp", type: "number", min: 1, max: 16, value: CFG.connections_per_server });
   const dup = chk("dup", CFG.skip_duplicates), vc = chk("vc", CFG.verify_checksum), ic_ = chk("icpt", CFG.browser.intercept), ms = h("input", { class: "inp", type: "number", min: 0, value: CFG.browser.min_size_mb });
-  const ckl = [["", "Aucun (recommandé)"], ["chrome", "Chrome"], ["edge", "Edge"], ["firefox", "Firefox"], ["brave", "Brave"]]; if (CFG.cookies_from_browser && !ckl.some(x => x[0] === CFG.cookies_from_browser)) ckl.push([CFG.cookies_from_browser, CFG.cookies_from_browser.replace(":", " — profil ")]);
-  const ck = h("select", { class: "inp" }, ckl.map(([k, v]) => h("option", { value: k, selected: (CFG.cookies_from_browser || "") === k, text: v })));
   p.append(h("div", { class: "cards" },
     card("Général", fld(t("set_lang", "Langue"), lang), fld(t("set_theme", "Thème"), th), fld(t("set_dir", "Dossier de téléchargement"), h("div", { class: "row" }, dir, h("button", { class: "btn", onclick: async () => { try { const r = await post("/api/pick_folder", { start: dir.value }); if (r.path) dir.value = r.path; } catch (e) { toast(e.message, true); } } }, t("browse", "Parcourir…")))),
       fld(t("set_max", "Simultanés"), mc), fld(t("set_conn", "Connexions par serveur"), cn), fld(t("set_dup", "Éviter les doublons"), dup), fld("Intégrité", h("label", { style: "display:flex;gap:8px;align-items:center" }, vc, t("set_chk", "Vérifier quand une empreinte est connue")))),
     card("Navigateur et plateformes", fld("Intercepter les téléchargements", ic_), fld("Taille minimale (Mo)", ms, "En dessous, le navigateur garde le téléchargement."),
-      fld("Session navigateur (cookies)", ck, "Seulement si une plateforme exige une connexion (« Sign in to confirm you're not a bot »). yt-dlp lit alors les cookies de ce navigateur, localement ; rien n'est envoyé ailleurs.")),
+      ),
     card("Données", h("div", { class: "kv" }, h("div", { text: "Dossier de données" }), h("div", { class: "mono", text: "%LOCALAPPDATA%\\Samory" }), h("div", { text: "Version" }), h("div", { text: S.version || "" }), h("div", { text: "Licence" }), h("div", { text: "Apache 2.0" })), h("div", { class: "hint", text: "Hermann Kamté — Yaoundé, Cameroun · github.com/hermannkamte/samory" })),
     aboutCard(),
     h("div", {}, h("button", { class: "btn primary", onclick: () => setCfg({ language: lang.value, theme: th.value, output_dir: dir.value.trim(), max_concurrent: Math.max(1, +mc.value || 1), connections_per_server: Math.min(16, Math.max(1, +cn.value || 1)), skip_duplicates: dup.checked, verify_checksum: vc.checked,
-      browser: { ...CFG.browser, intercept: ic_.checked, min_size_mb: +ms.value || 0 }, cookies_from_browser: ck.value }).then(() => toast(t("saved", "Enregistré"))) }, t("save", "Enregistrer")))));
+      browser: { ...CFG.browser, intercept: ic_.checked, min_size_mb: +ms.value || 0 } }).then(() => toast(t("saved", "Enregistré"))) }, t("save", "Enregistrer")))));
 }
 async function pExt(p) {
   p.append(...head(t("nav_ext", "Extension"), "SAMORY est déjà relié à vos navigateurs ; un seul geste est exigé par le navigateur lui-même."));
@@ -473,7 +471,7 @@ function updCard() {
 async function sessionDialog(j) {
   let bl = []; try { bl = (await api("/api/browsers")).browsers; } catch (e) { /* liste facultative */ }
   if (!bl.length) bl = [["edge", "Microsoft Edge"], ["chrome", "Google Chrome"], ["firefox", "Mozilla Firefox"], ["brave", "Brave"]].map(([id, name]) => ({ id, name, profiles: [{ id: "", name: "Profil par défaut" }] }));
-  const cur = (j.cookies || CFG.cookies_from_browser || "").split(":");
+  const cur = (j.cookies || "").split(":");
   const sb = h("select", { class: "inp" }, bl.map(b => h("option", { value: b.id, selected: b.id === cur[0], text: b.name }))), sp = h("select", { class: "inp" });
   const fill = () => { const b = bl.find(x => x.id === sb.value); sp.replaceChildren(...b.profiles.map(p => h("option", { value: p.id, selected: p.id === cur[1], text: p.name }))); };
   sb.onchange = fill; fill();
@@ -481,7 +479,7 @@ async function sessionDialog(j) {
   const err = h("div", { class: "hint", style: "color:var(--danger,#b3261e)" });
   const go = h("button", { class: "btn primary", onclick: async () => {
     const spec = sb.value + (sp.value ? ":" + sp.value : "");
-    try { await post(`/api/job/${j.id}/resume`, { cookies: spec, remember: rem.checked }); close(); toast("Téléchargement relancé avec la session " + sb.selectedOptions[0].text); poll(); } catch (e) { err.textContent = e.message; }
+    try { await post(`/api/job/${j.id}/resume`, { cookies: spec }); close(); toast("Téléchargement relancé avec la session " + sb.selectedOptions[0].text); poll(); } catch (e) { err.textContent = e.message; }
   } }, "Autoriser et relancer");
   const m = h("div", { class: "modal", onclick: e => { if (e.target === m) close(); } }, h("div", { class: "box", role: "dialog", "aria-modal": "true" },
     h("h2", { text: "Session du navigateur requise" }),
@@ -489,7 +487,6 @@ async function sessionDialog(j) {
     h("div", { class: "hint", text: "Méthode recommandée (navigateur ouvert, Chrome/Edge/Firefox, extension SAMORY installée) : connectez-vous au site dans le navigateur, puis cliquez sur l'extension : le bandeau « Session requise » propose « Autoriser et relancer » (une fois par site). La session est transmise par l'API officielle des extensions, avec votre accord, et cette tâche repart seule." }),
     h("div", { class: "hint", text: "Sinon, avec votre accord, SAMORY lira les cookies de ce navigateur, sur cet ordinateur uniquement, pour ce téléchargement. Ils ne sont ni copiés, ni envoyés, ni écrits dans les journaux. Vous restez connecté dans le navigateur ; aucun fichier à manipuler." }),
     fld("Navigateur", sb, "Chrome/Edge récents protègent leurs cookies : utilisez plutôt l'extension (ci-dessus) ou Firefox."), fld("Profil", sp),
-    h("label", { class: "hint" }, rem, " Mémoriser ce choix pour les prochains téléchargements (modifiable dans Réglages)"),
     err, h("div", { class: "row" }, go, h("button", { class: "btn", onclick: close }, "Annuler"))));
   document.body.append(m);
 }

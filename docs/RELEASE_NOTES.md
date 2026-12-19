@@ -1,4 +1,11 @@
-# SAMORY v4.0.1-rc.6 (pré-version pour la recette réelle — NON validée, NON finale)
+# SAMORY v4.0.1-rc.7 (pré-version pour la recette réelle — NON validée, NON finale)
+
+## RC.7 — suppression des contraintes de téléchargement
+- yt-dlp est lancé comme en exécution directe : **aucun cookie par défaut**. L'ancien réglage global « session navigateur » (RC.1–RC.6) est supprimé et purgé à la mise à jour ; les accords par tâche antérieurs sont annulés.
+- Les cookies ne sont utilisés que sur demande explicite pour une tâche (navigateur choisi ou session de l'extension, facultative). Aucune obligation de fermer un navigateur ni d'installer l'extension.
+- Le journal de chaque tâche contient la **commande exacte** lancée et la **sortie d'origine du moteur** (comparables à une exécution directe).
+- Diagnostic : commande de référence sans cookies ni proxy, et proxy SAMORY affiché (un proxy configuré s'applique à yt-dlp et aria2).
+- Non vérifié : YouTube réel (RAIDER).
 
 ## RC.6 — lien collé dans l'application : session transmise automatiquement
 - Une tâche vidéo qui échoue faute de connexion (bot YouTube, 401/403) est signalée à l'extension par l'hôte natif ; si le site est autorisé, la session est envoyée et la tâche repart seule (un seul nouvel essai). Sinon la popup affiche « Session requise — Autoriser et relancer ».
