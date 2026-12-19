@@ -94,7 +94,7 @@ function drawSide() {
   const th = h("div", { class: "theme" }, [["auto", "Auto"], ["light", "Clair"], ["dark", "Sombre"]].map(([k, l]) => h("button", { class: (CFG.theme || "auto") === k ? "on" : "", onclick: () => setCfg({ theme: k }) }, t("th_" + k, _(l)))));
   const ver = S ? [`aria2 ${eng.aria2.version || "—"}`, `yt-dlp ${eng.ytdlp.version || "—"}`, `FFmpeg ${S.ffmpeg_version || "—"}`, `deno ${S.deno ? "✓" : "—"}`] : [];
   s.replaceChildren(
-    h("div", { class: "brand" }, h("div", { class: "mark", text: "SA" }), h("div", {}, h("div", { class: "brand-t", text: "SAMORY" }), h("div", { class: "brand-s", text: "Download Controller" })),
+    h("div", { class: "brand" }, h("div", { class: "mark", role: "img", "aria-label": "HKA" }, h("i")), h("div", {}, h("div", { class: "brand-t", text: "SAMORY" }), h("div", { class: "brand-s", text: "Download Controller" })),
       h("button", { class: "collapse", title: "Réduire / agrandir le menu (Ctrl+B)", onclick: toggleSide }, ic("chev", "s"))),
     h("div", { class: "nav-h", text: _("Navigation") }), nav, h("div", { class: "nav-h", text: _("Catégories") }), cats,
     h("div", { class: "side-foot" },
@@ -386,13 +386,15 @@ function pSet(p) {
   const th = h("select", { class: "inp" }, [["auto", "Auto"], ["light", "Clair"], ["dark", "Sombre"]].map(([k, v]) => h("option", { value: k, selected: (CFG.theme || "auto") === k, text: t("th_" + k, v) })));
   const dir = h("input", { class: "inp", value: CFG.output_dir }), mc = h("input", { class: "inp", type: "number", min: 1, max: 10, value: CFG.max_concurrent }), cn = h("input", { class: "inp", type: "number", min: 1, max: 16, value: CFG.connections_per_server });
   const dup = chk("dup", CFG.skip_duplicates), vc = chk("vc", CFG.verify_checksum), ic_ = chk("icpt", CFG.browser.intercept), ms = h("input", { class: "inp", type: "number", min: 0, value: CFG.browser.min_size_mb });
-  const ck = h("select", { class: "inp" }, [["", "Aucun (recommandé)"], ["chrome", "Chrome"], ["edge", "Edge"], ["firefox", "Firefox"], ["brave", "Brave"]].map(([k, v]) => h("option", { value: k, selected: (CFG.cookies_from_browser || "") === k, text: v })));
+  const ckl = [["", "Aucun (recommandé)"], ["chrome", "Chrome"], ["edge", "Edge"], ["firefox", "Firefox"], ["brave", "Brave"]]; if (CFG.cookies_from_browser && !ckl.some(x => x[0] === CFG.cookies_from_browser)) ckl.push([CFG.cookies_from_browser, CFG.cookies_from_browser.replace(":", " — profil ")]);
+  const ck = h("select", { class: "inp" }, ckl.map(([k, v]) => h("option", { value: k, selected: (CFG.cookies_from_browser || "") === k, text: v })));
   p.append(h("div", { class: "cards" },
     card("Général", fld(t("set_lang", "Langue"), lang), fld(t("set_theme", "Thème"), th), fld(t("set_dir", "Dossier de téléchargement"), h("div", { class: "row" }, dir, h("button", { class: "btn", onclick: async () => { try { const r = await post("/api/pick_folder", { start: dir.value }); if (r.path) dir.value = r.path; } catch (e) { toast(e.message, true); } } }, t("browse", "Parcourir…")))),
       fld(t("set_max", "Simultanés"), mc), fld(t("set_conn", "Connexions par serveur"), cn), fld(t("set_dup", "Éviter les doublons"), dup), fld("Intégrité", h("label", { style: "display:flex;gap:8px;align-items:center" }, vc, t("set_chk", "Vérifier quand une empreinte est connue")))),
     card("Navigateur et plateformes", fld("Intercepter les téléchargements", ic_), fld("Taille minimale (Mo)", ms, "En dessous, le navigateur garde le téléchargement."),
       fld("Session navigateur (cookies)", ck, "Seulement si une plateforme exige une connexion (« Sign in to confirm you're not a bot »). yt-dlp lit alors les cookies de ce navigateur, localement ; rien n'est envoyé ailleurs.")),
     card("Données", h("div", { class: "kv" }, h("div", { text: "Dossier de données" }), h("div", { class: "mono", text: "%LOCALAPPDATA%\\Samory" }), h("div", { text: "Version" }), h("div", { text: S.version || "" }), h("div", { text: "Licence" }), h("div", { text: "Apache 2.0" })), h("div", { class: "hint", text: "Hermann Kamté — Yaoundé, Cameroun · github.com/hermannkamte/samory" })),
+    aboutCard(),
     h("div", {}, h("button", { class: "btn primary", onclick: () => setCfg({ language: lang.value, theme: th.value, output_dir: dir.value.trim(), max_concurrent: Math.max(1, +mc.value || 1), connections_per_server: Math.min(16, Math.max(1, +cn.value || 1)), skip_duplicates: dup.checked, verify_checksum: vc.checked,
       browser: { ...CFG.browser, intercept: ic_.checked, min_size_mb: +ms.value || 0 }, cookies_from_browser: ck.value }).then(() => toast(t("saved", "Enregistré"))) }, t("save", "Enregistrer")))));
 }
@@ -480,5 +482,25 @@ async function sessionDialog(j) {
     fld("Navigateur", sb, "Si Chrome ou Edge refuse (cookies protégés), fermez-le ou choisissez Firefox."), fld("Profil", sp),
     h("label", { class: "hint" }, rem, " Mémoriser ce choix pour les prochains téléchargements (modifiable dans Réglages)"),
     err, h("div", { class: "row" }, go, h("button", { class: "btn", onclick: close }, "Annuler"))));
+  document.body.append(m);
+}
+
+/* À propos et licences : données locales, aucun appel réseau */
+function aboutCard() {
+  const body = h("div", {}, h("div", { class: "hint", text: "Chargement…" }));
+  api("/api/about").then(a => {
+    const docs = { LICENSE: "Licence SAMORY (Apache-2.0)", NOTICE: "Mentions et marques", THIRD_PARTY_LICENSES: "Licences des composants tiers", "PRIVACY.md": "Confidentialité", "TERMS_OF_USE.md": "Conditions d'utilisation", "SECURITY.md": "Sécurité", "COMPLIANCE.md": "Conformité", "SBOM.cdx.json": "Inventaire des composants (SBOM)" };
+    body.replaceChildren(
+      h("div", { class: "kv" }, h("div", { text: "SAMORY" }), h("div", { text: "v" + a.version + " — licence " + a.license }), h("div", { text: "Auteur" }), h("div", { text: a.owner + " · identité visuelle HKA" })),
+      h("table", { class: "plain" }, h("thead", {}, h("tr", {}, ["Composant", "Version", "Licence"].map(x => h("th", { text: x })))), h("tbody", {}, a.components.map(c => h("tr", {}, h("td", { class: "name", text: c.name }), h("td", { class: "mono", text: c.version || "—" }), h("td", { text: c.license }))))),
+      h("div", { class: "row", style: "flex-wrap:wrap" }, a.docs.map(d => h("button", { class: "btn sm", onclick: () => legalDialog(d, docs[d] || d) }, docs[d] || d))),
+      h("div", { class: "hint", text: "SAMORY est destiné aux contenus que vous avez le droit de télécharger. Il ne contourne aucune protection (DRM) ni contrôle d'accès. Les moteurs sont des programmes distincts, remplaçables, sous leurs propres licences." }));
+  }).catch(e => { body.textContent = e.message; });
+  return card("À propos et licences", body);
+}
+async function legalDialog(name, title) {
+  const r = await api("/api/legal/" + encodeURIComponent(name)), close = () => m.remove();
+  const m = h("div", { class: "modal", onclick: e => { if (e.target === m) close(); } }, h("div", { class: "box", role: "dialog", "aria-modal": "true", style: "width:min(860px,94vw)" },
+    h("h2", { text: title }), h("textarea", { class: "inp mono", readonly: true, rows: 22, style: "width:100%", value: r.text }), h("div", { class: "row" }, h("button", { class: "btn", onclick: close }, "Fermer"))));
   document.body.append(m);
 }

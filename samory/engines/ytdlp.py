@@ -112,7 +112,7 @@ class YtdlpEngine:
             vf = job.get("fmt") if job.get("fmt") in ("mp4", "mkv", "webm") else "mp4"
             c += ["-f", fmt, "--merge-output-format", vf]
         tmpl = "%(playlist_index)s - %(title).150B.%(ext)s" if pl else "%(title).150B.%(ext)s"
-        c += ["-o", os.path.join(out, tmpl)]
+        c += ["--no-allow-unplayable-formats", "-o", os.path.join(out, tmpl)]      # DRM : jamais contourné ni enregistré
         if eff["speed_limit_kbps"]:
             c += ["--limit-rate", f"{eff['speed_limit_kbps']}K"]
         if self.cfg.get("proxy"):

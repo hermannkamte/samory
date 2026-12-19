@@ -59,4 +59,5 @@ def check_dest(base: str, sub: str | None = None) -> str:
 def redact(s: str) -> str:
     """Masque secrets usuels dans un texte destiné aux journaux."""
     s = re.sub(r"(?i)(cookie|authorization|rpc-secret|token|password)([=: ]+)[^\s&]+", r"\1\2***", s)
+    s = re.sub(r"(?i)\b(access_token|passwd|api[_-]?key|signature|sessionid|session_id|sig)(=|:\s?)[^\s&]+", r"\1\2***", s)      # variantes courantes (paramètres d'URL signés) : « = » ou « : » obligatoire
     return re.sub(r"(?i)(://[^/:@\s]+:)[^@\s]+@", r"\1***@", s)

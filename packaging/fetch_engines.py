@@ -28,6 +28,12 @@ def main(dest):
     import re; want = re.search(r"[0-9a-fA-F]{64}", txt).group(0).lower()        # format PowerShell « Hash : … »
     assert sha(z) == want, "deno : SHA-256 inattendu"
     (d / "deno.exe").write_bytes(zipfile.ZipFile(io.BytesIO(z)).read("deno.exe")); info["deno"] = want   # runtime JS requis par yt-dlp (YouTube…)
+    import subprocess
+    vers = {}                                                                   # versions exactes embarquées (SBOM, offre de code source) : lues sur les binaires eux-mêmes
+    for n, args in (("aria2", ["aria2c.exe", "--version"]), ("yt-dlp", ["yt-dlp.exe", "--version"]), ("ffmpeg", ["ffmpeg.exe", "-version"]), ("deno", ["deno.exe", "--version"])):
+        try: vers[n] = subprocess.run([str(d / args[0])] + args[1:], capture_output=True, text=True, timeout=60).stdout.strip().splitlines()[0]
+        except Exception as ex: vers[n] = f"inconnue ({type(ex).__name__})"
+    info["versions"] = vers
     (d / "engines-sources.json").write_text(json.dumps(info, indent=2)); print(json.dumps(info, indent=2))
 
 

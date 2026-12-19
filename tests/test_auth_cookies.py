@@ -110,3 +110,9 @@ def test_add_with_cookies_validated(fake):
     with pytest.raises(security.Rejected): fake.add("https://youtu.be/x", mode="video", cookies="chrome; calc")
     r = fake.add("https://youtu.be/x2", mode="video", cookies="firefox:p1")
     assert wait_for(lambda: next(x for x in fake.state()["jobs"] if x["id"] == r["id"])["status"] == "done", 30)
+
+
+def test_redact_masks_signed_url_params_but_not_prose():
+    from samory.security import redact
+    assert "abc" not in redact("https://x/y?sig=abc&api_key=zz") and "zz" not in redact("api_key=zz")
+    assert redact(ytdlp.MSG_AUTH) == ytdlp.MSG_AUTH and redact(ytdlp.MSG_COOKIES) == ytdlp.MSG_COOKIES

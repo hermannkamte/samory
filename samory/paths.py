@@ -45,3 +45,8 @@ def bin_dir():
     d = home() / "bin"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def legal_dir() -> pathlib.Path:
+    """Textes juridiques distribués (LICENSE, THIRD_PARTY_LICENSES, PRIVACY…) : dossier « legal » de l'application installée, ou racine du dépôt."""
+    return app_dir() / "legal" if getattr(sys, "frozen", False) else app_dir()

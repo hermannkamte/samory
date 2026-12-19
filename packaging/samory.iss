@@ -1,5 +1,5 @@
 ; Inno Setup — installation par utilisateur, sans droits administrateur. Compilé par la CI (windows-latest).
-#define V "4.0.1-rc.2"
+#define V "4.0.1-rc.3"
 [Setup]
 AppId={{6D1A7C2E-5E0B-4F5B-9C8A-5A4D0E5A8B11}
 AppName=SAMORY

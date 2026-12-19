@@ -7,7 +7,7 @@ name = "samory"
 dynamic = ["version"]
 description = "Samory — gestionnaire de téléchargement universel (aria2, yt-dlp, FFmpeg), local, HK Design System"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 dependencies = []          # noyau en bibliothèque standard ; Pillow optionnel (icône), aria2/yt-dlp/ffmpeg = binaires externes
 
 [project.optional-dependencies]

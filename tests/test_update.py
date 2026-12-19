@@ -64,3 +64,20 @@ def test_bad_hash_refused_and_nothing_written(server, monkeypatch):
 
 def test_version_order():
     assert update.parse("4.0.1-rc.1") < update.parse("4.0.1") < update.parse("4.1.0")
+
+
+def test_update_sources_restricted_and_powershell_quoting(monkeypatch):
+    for bad in ("http://github.com/x", "https://evil.example/x", "https://github.com.evil.example/x", "ftp://github.com/x"):
+        with pytest.raises(security.Rejected): update._check_url(bad)
+    update._check_url("https://api.github.com/repos/hermannkamte/samory/releases"); update._check_url("http://127.0.0.1:9/x")
+    seen = {}
+    monkeypatch.setattr(update.subprocess, "Popen", lambda a, **k: seen.setdefault("cmd", a))
+    monkeypatch.setattr(paths, "app_dir", lambda: __import__("pathlib").Path("C:/Users/O'Brien \u2019x/app"))
+    update.restart_and_apply("C:/tmp/st'aged")
+    ps = seen["cmd"][-1]
+    assert "O''Brien \u2019\u2019x" in ps and "st''aged" in ps
+
+
+def test_ytdlp_never_allows_unplayable_formats(mgr):
+    cmd = mgr.engines["ytdlp"].build({"dest": str(mgr.cfg["output_dir"]), "url": "https://example.com/v", "mode": "video"}, {"economy": False, "speed_limit_kbps": 0})
+    assert "--no-allow-unplayable-formats" in cmd and "--allow-unplayable-formats" not in cmd and "--exec" not in cmd

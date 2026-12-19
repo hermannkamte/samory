@@ -16,7 +16,7 @@ def build():
     for target in ("chromium", "firefox"):
         out = DIST / target; out.mkdir(parents=True)
         for f in SRC.iterdir(): shutil.copy(f, out / f.name)
-        shutil.copy(root / "icons" / "icon128.png", out / "icon128.png")
+        for n in (16, 32, 48, 128): shutil.copy(root / "icons" / f"icon{n}.png", out / f"icon{n}.png")
         m = json.loads((root / f"manifest.{target}.json").read_text(encoding="utf-8"))
         if target == "chromium" and KEY_FILE.exists(): m["key"] = KEY_FILE.read_text().strip()
         (out / "manifest.json").write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")

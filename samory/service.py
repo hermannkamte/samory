@@ -108,6 +108,12 @@ class Service:
                     new[k] = v
             if new.get("output_dir"): new["output_dir"] = security.check_dest(new["output_dir"])
             config.save(new); m.reload_config(new); return config.public(new)
+        if path == "/api/about": return about(m)
+        if path.startswith("/api/legal/"):
+            n = path.rsplit("/", 1)[1]
+            if n not in LEGAL_DOCS: raise KeyError(n)
+            f = paths.legal_dir() / n
+            return {"name": n, "text": f.read_text(encoding="utf-8") if f.exists() else "Document non fourni avec cette installation."}
         if path == "/api/browsers": return {"browsers": browsers.detect(), "current": m.cfg.get("cookies_from_browser", "")}
         if path == "/api/ticket" and method == "POST":
             now = time.time(); self.tickets = {k: v for k, v in self.tickets.items() if v > now}
@@ -168,6 +174,18 @@ class Service:
         if path == "/api/shutdown" and method == "POST":
             threading.Thread(target=lambda: (time.sleep(.2), m.shutdown(), os._exit(0)), daemon=True).start(); return {"ok": True}
         raise KeyError(path)
+
+
+LEGAL_DOCS = ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES", "PRIVACY.md", "TERMS_OF_USE.md", "SECURITY.md", "COMPLIANCE.md", "SBOM.cdx.json")
+
+
+def about(m) -> dict:
+    """Version, licences et composants réellement détectés (aucun appel réseau)."""
+    e = m.state()["engines"]
+    comps = [("aria2", e["aria2"]["version"], "GPL-2.0-or-later", "https://github.com/aria2/aria2"), ("yt-dlp", e["ytdlp"]["version"], "Unlicense", "https://github.com/yt-dlp/yt-dlp"),
+             ("FFmpeg", m.state()["ffmpeg_version"], "GPL-3.0-or-later", "https://ffmpeg.org"), ("Deno", "", "MIT", "https://github.com/denoland/deno")]
+    return {"version": __version__, "license": "Apache-2.0", "owner": "Hermann Kamté", "docs": [d for d in LEGAL_DOCS if (paths.legal_dir() / d).exists()],
+            "components": [{"name": n, "version": v or "", "license": l, "url": u} for n, v, l, u in comps]}
 
 
 def diagnostic(m, url="") -> str:

@@ -1,4 +1,4 @@
-# SAMORY v4.0.1-rc.2 (version candidate — non validée)
+# SAMORY v4.0.1-rc.3 (version candidate — non validée)
 
 Installez `SAMORY-Setup-x64.exe` (sans droits administrateur, sans Python, sans terminal) : aria2, yt-dlp et FFmpeg sont inclus. Raccourcis bureau et menu Démarrer créés ; double-clic sur SAMORY puis collez une URL.
 `SAMORY-Portable-x64.zip` : dézippez et lancez `Samory.exe` (données dans `data/`).
@@ -30,3 +30,10 @@ Migration automatique depuis la v3 (fichiers d'origine conservés). Limites conn
 - L'erreur est détectée et affichée en français (jamais le message anglais brut) ; l'icône/le message de la ligne ouvre une fenêtre de consentement : navigateur, profil (détectés localement), mémorisation facultative, « Autoriser et relancer ».
 - Les cookies sont lus par yt-dlp en local, uniquement avec ce consentement ; SAMORY n'en copie, n'en transmet et n'en journalise aucun ; aucun fichier de cookies à manipuler ; la valeur navigateur[:profil] est validée (liste blanche).
 - Limite connue : Chrome/Edge récents peuvent protéger leurs cookies (chiffrement lié à l'application) ou verrouiller la base si le navigateur est ouvert ; l'erreur est alors expliquée (« fermez-le ou choisissez Firefox »). Firefox est le plus fiable. La lecture d'une vraie session connectée n'est pas testable en CI : à valider sur RAIDER/HKA.
+
+## RC.3 — identité HKA et conformité
+- Symbole HKA officiel (vectorisé d'après le fichier fourni, bordure parasite supprimée, fidélité mesurée IoU 0,998) : SVG noir/blanc/transparent, PNG 16–512, ICO multi-tailles (`assets/brand/`) ; favicon, fenêtre/barre des tâches, raccourcis, installateur, extensions. Le « SA » provisoire est remplacé ; le design D est inchangé.
+- Documents : LICENSE (Apache-2.0, incohérence MIT corrigée), NOTICE, THIRD_PARTY_LICENSES (textes complets + offre de code source), PRIVACY, TERMS_OF_USE, SECURITY, COMPLIANCE (audit), SBOM CycloneDX (empreintes réelles à la fabrication). Installés dans `legal/`.
+- Réglages → **À propos et licences**.
+- Corrections techniques : mises à jour limitées à GitHub/HTTPS, échappement PowerShell, `--no-allow-unplayable-formats`, redaction étendue, Firefox `data_collection_permissions`, icônes d'extension 16/32/48/128, valeur navigateur:profil conservée en Réglages.
+- **Non levé** : disponibilité de la marque SAMORY, validation juridique, signature du code (voir COMPLIANCE.md).

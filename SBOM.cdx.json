@@ -1,0 +1,156 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:2469bf18-63fa-48f9-830d-c1aaad84b105",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "samory",
+      "name": "samory",
+      "version": "4.0.1-rc.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "supplier": {
+        "name": "Hermann Kamté"
+      }
+    },
+    "tools": [
+      {
+        "name": "packaging/make_sbom.py"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "aria2",
+      "name": "aria2",
+      "version": "1.37.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-or-later"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/aria2/aria2"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "yt-dlp",
+      "name": "yt-dlp",
+      "version": "résolue à la fabrication",
+      "licenses": [
+        {
+          "license": {
+            "id": "Unlicense"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/yt-dlp/yt-dlp"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "ffmpeg",
+      "name": "ffmpeg",
+      "version": "résolue à la fabrication",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-or-later"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/BtbN/FFmpeg-Builds"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "deno",
+      "name": "deno",
+      "version": "résolue à la fabrication",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/denoland/deno"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "python",
+      "name": "python",
+      "version": "3.12",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.python.org"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pyinstaller",
+      "name": "pyinstaller",
+      "version": "version de construction",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-only WITH Bootloader-exception"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/pyinstaller/pyinstaller"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "samory",
+      "dependsOn": [
+        "aria2",
+        "yt-dlp",
+        "ffmpeg",
+        "deno",
+        "python",
+        "pyinstaller"
+      ]
+    }
+  ]
+}

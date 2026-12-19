@@ -108,3 +108,18 @@ def test_web_ui_in_real_chromium(svc, origin, tmp_path):
     bad = [k for k, v in out["checks"].items() if not v]
     assert not bad and not out["errors"], (bad, out["errors"])
     c.post("/api/queue/pause", {"paused": True})
+
+
+def test_about_and_legal_docs(svc):
+    s, port, c = svc
+    a = c.get("/api/about")
+    assert a["license"] == "Apache-2.0" and {"LICENSE", "THIRD_PARTY_LICENSES", "PRIVACY.md", "TERMS_OF_USE.md", "SECURITY.md", "COMPLIANCE.md", "NOTICE", "SBOM.cdx.json"} <= set(a["docs"])
+    assert {x["name"] for x in a["components"]} >= {"aria2", "yt-dlp", "FFmpeg", "Deno"}
+    assert "GNU GENERAL PUBLIC LICENSE" in c.get("/api/legal/THIRD_PARTY_LICENSES")["text"]
+    assert "Apache License" in c.get("/api/legal/LICENSE")["text"]
+    for bad in ("../samory/service.py", "..%2fsamory%2fservice.py", "config.json", "secrets.json"):
+        with pytest.raises(Exception): c.get("/api/legal/" + bad)
+    assert raw(port, "/api/about") == 401                                                     # authentifié
+    import tomllib; assert tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["license"]["text"] == "Apache-2.0"
+    sbom = json.loads((ROOT / "SBOM.cdx.json").read_text()); assert sbom["bomFormat"] == "CycloneDX" and {c["name"] for c in sbom["components"]} >= {"aria2", "yt-dlp", "ffmpeg", "deno"}
+    assert json.loads((ROOT / "extension/manifest.firefox.json").read_text())["browser_specific_settings"]["gecko"]["data_collection_permissions"]["required"] == ["none"]

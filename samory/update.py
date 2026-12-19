@@ -3,14 +3,26 @@
   vérifiés (SHA-256 de l'archive, puis de chaque fichier) et posés dans <données>/bin, prioritaire sur le dossier de l'application.
 - Application : archive `SAMORY-App-x64.zip` (sans moteurs) vérifiée par SHA256SUMS.txt, installée par un script qui attend l'arrêt de SAMORY puis relance.
 Source : releases GitHub du dépôt (ou SAMORY_UPDATE_URL, pour les tests). Rien n'est envoyé à propos de l'utilisateur."""
-import hashlib, io, json, os, re, subprocess, sys, tempfile, threading, urllib.request, zipfile
+import hashlib, io, json, os, re, subprocess, sys, tempfile, threading, urllib.parse, urllib.request, zipfile
 from . import __version__, paths, security
 
 DEFAULT_API = "https://api.github.com/repos/hermannkamte/samory/releases?per_page=10"
 MAX_ASSET = 400 << 20
 
 
+ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+
+def _check_url(url: str):
+    """Mises à jour : HTTPS vers GitHub uniquement (boucle locale tolérée pour les tests). Jamais d'hôte arbitraire ni de HTTP clair."""
+    u = urllib.parse.urlparse(url)
+    if u.scheme == "https" and u.hostname in ALLOWED_HOSTS: return
+    if u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost"): return
+    raise security.Rejected("source de mise à jour non autorisée")
+
+
 def _get(url, timeout=60, limit=MAX_ASSET) -> bytes:
+    _check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "Samory-updater", "Accept": "application/octet-stream, application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = r.read(limit + 1)
@@ -108,9 +120,9 @@ def stage_app(plan: dict, progress=lambda m: None) -> str:
 
 def restart_and_apply(staged: str | None = None):
     """Windows : script PowerShell détaché — attend l'arrêt de ce processus, copie l'application préparée (si fournie), relance SAMORY."""
-    exe = str(pathlib_exe())
-    copy = f"Copy-Item -Path '{staged}\\*' -Destination '{paths.app_dir()}' -Recurse -Force; " if staged else ""
-    ps = f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; Start-Sleep 1; {copy}Start-Process -FilePath '{exe}'"
+    q = lambda p: "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(p)) + "'"          # littéral PowerShell : l'apostrophe d'un nom de dossier ne peut pas casser (ni injecter dans) la commande
+    copy = f"Copy-Item -Path {q(str(staged) + chr(92) + '*')} -Destination {q(paths.app_dir())} -Recurse -Force; " if staged else ""
+    ps = f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; Start-Sleep 1; {copy}Start-Process -FilePath {q(pathlib_exe())}"
     subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], creationflags=0x08000008, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

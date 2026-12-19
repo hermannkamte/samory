@@ -103,6 +103,10 @@ for spec in ("firefox:profil-inexistant", "chrome", "edge"):
     wait(lambda: job(c, cid)["status"] in ("done", "error"), 150); jj = job(c, cid)
     print("  cookies", spec, "->", jj["status"], jj.get("err_kind"), (jj.get("error") or "")[:160], flush=True)
     check(f"session navigateur {spec} : terminé ou erreur expliquée en français", jj["status"] == "done" or (jj["status"] == "error" and jj.get("err_kind") in ("cookies", "auth")) or "profil" in (jj.get("error") or "").lower() or "cookies" in (jj.get("error") or "").lower(), str(jj.get("error")))
+ab = c.get("/api/about")
+check("À propos et licences : documents juridiques installés", {"LICENSE", "THIRD_PARTY_LICENSES", "PRIVACY.md", "TERMS_OF_USE.md", "SECURITY.md", "COMPLIANCE.md", "NOTICE", "SBOM.cdx.json"} <= set(ab["docs"]), str(ab["docs"]))
+sb = json.loads((APP / "legal" / "SBOM.cdx.json").read_text(encoding="utf-8")); check("SBOM : empreintes SHA-256 des moteurs", all(x.get("hashes") for x in sb["components"] if x["name"] in ("aria2", "yt-dlp", "ffmpeg", "deno")), json.dumps([x["name"] for x in sb["components"] if not x.get("hashes")]))
+print("  versions moteurs :", [(x["name"], x["version"]) for x in sb["components"]], flush=True)
 st = c.state(); check("versions affichées", st["engines"]["aria2"]["version"] and st["engines"]["ytdlp"]["version"] and st["ffmpeg_version"], json.dumps(st["engines"]))
 check("deno détecté", st["deno"])
 

@@ -18,6 +18,7 @@ jobs:
       - run: python extension/build.py
       - run: python packaging/fetch_engines.py packaging/engines
       - run: python packaging/make_components.py packaging/engines release
+      - run: python packaging/make_sbom.py release/SBOM.cdx.json packaging/engines
       - run: pyinstaller --noconfirm --distpath dist --workpath build packaging/samory.spec
       - name: Assemble (moteurs, ressources)
         shell: pwsh
@@ -25,7 +26,10 @@ jobs:
           New-Item -ItemType Directory -Force dist/Samory/bin | Out-Null
           Copy-Item packaging/engines/* dist/Samory/bin/ -Recurse
           New-Item -ItemType Directory -Force dist/Samory/assets | Out-Null
-          Copy-Item assets/* dist/Samory/assets/
+          Copy-Item assets/* dist/Samory/assets/ -Recurse
+          New-Item -ItemType Directory -Force dist/Samory/legal | Out-Null
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES, PRIVACY.md, TERMS_OF_USE.md, SECURITY.md, COMPLIANCE.md dist/Samory/legal/
+          Copy-Item release/SBOM.cdx.json dist/Samory/legal/
           Copy-Item assets/icon128.png, assets/samory.ico dist/Samory/assets/ -Force
       - name: Smoke exe (console)
         timeout-minutes: 3
