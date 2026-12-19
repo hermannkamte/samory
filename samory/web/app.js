@@ -206,7 +206,7 @@ function mkRow(j) {
   return { tr };
 }
 const job = id => S && S.jobs.find(j => j.id === id);
-function dname(j) { if (j.title) return j.title; try { const p = new URL(j.url).pathname.split("/").filter(Boolean).pop(); return p ? decodeURIComponent(p) : j.url; } catch (e) { return j.url; } }
+function dname(j) { if (j.title) return j.title; try { const u = new URL(j.url); if (j.engine === "ytdlp") return u.hostname.replace(/^www\./, "") + " — " + _("vidéo en cours d'analyse"); const p = u.pathname.split("/").filter(Boolean).pop(); return p ? decodeURIComponent(p) : j.url; } catch (e) { return j.url; } }
 function fillRow(tr, j) {
   const [k, key] = ST[j.status] || ["neutral", ""], p = j.total ? Math.min(1, j.done / j.total) : (j.status === "done" ? 1 : 0), live = ["active", "starting"].includes(j.status);
   tr.c.name.textContent = dname(j); tr.c.name.title = (j.title || "") + "\n" + j.url;
@@ -478,8 +478,9 @@ async function sessionDialog(j) {
   const m = h("div", { class: "modal", onclick: e => { if (e.target === m) close(); } }, h("div", { class: "box", role: "dialog", "aria-modal": "true" },
     h("h2", { text: "Session du navigateur requise" }),
     h("div", { text: j.error }),
-    h("div", { class: "hint", text: "Avec votre accord, SAMORY lira les cookies de ce navigateur, sur cet ordinateur uniquement, pour ce téléchargement. Ils ne sont ni copiés, ni envoyés, ni écrits dans les journaux. Vous restez connecté dans le navigateur ; aucun fichier à manipuler." }),
-    fld("Navigateur", sb, "Si Chrome ou Edge refuse (cookies protégés), fermez-le ou choisissez Firefox."), fld("Profil", sp),
+    h("div", { class: "hint", text: "Méthode recommandée (navigateur ouvert, Chrome/Edge/Firefox) : dans le navigateur connecté, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo ». La session du site est transmise par l'API officielle des extensions, avec votre accord, sans rien fermer." }),
+    h("div", { class: "hint", text: "Sinon, avec votre accord, SAMORY lira les cookies de ce navigateur, sur cet ordinateur uniquement, pour ce téléchargement. Ils ne sont ni copiés, ni envoyés, ni écrits dans les journaux. Vous restez connecté dans le navigateur ; aucun fichier à manipuler." }),
+    fld("Navigateur", sb, "Chrome/Edge récents protègent leurs cookies : utilisez plutôt l'extension (ci-dessus) ou Firefox."), fld("Profil", sp),
     h("label", { class: "hint" }, rem, " Mémoriser ce choix pour les prochains téléchargements (modifiable dans Réglages)"),
     err, h("div", { class: "row" }, go, h("button", { class: "btn", onclick: close }, "Annuler"))));
   document.body.append(m);

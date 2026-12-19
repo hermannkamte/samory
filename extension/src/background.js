@@ -40,6 +40,25 @@ async function cookieHeader(url) {
   if (!cfg.cookieSites.includes(hostOf(url)) || !api.cookies) return null;       // opt-in explicite par site
   try { const c = await api.cookies.getAll({ url }); return c.length ? c.map((x) => `${x.name}=${x.value}`).join("; ") : null; } catch { return null; }
 }
+// ── vidéo d'une page : la session du navigateur est transmise par l'API officielle `cookies`, avec l'accord de l'utilisateur pour ce site ──
+// (aucune lecture de la base de cookies du navigateur : le navigateur reste ouvert ; ce n'est pas un contournement, l'accès est celui du compte de l'utilisateur)
+const rootOf = (h) => { const p = h.split("."); return p.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? p.slice(-3).join(".") : p.slice(-2).join("."); };
+async function pageJar(url) {
+  const h = hostOf(url); if (!h || !api.cookies) return [];
+  const root = /^[\d.:]+$/.test(h) || h === "localhost" ? h : rootOf(h);
+  try {
+    if (!(await api.permissions.contains({ permissions: ["cookies"], origins: [`*://*.${root}/*`, `*://${root}/*`] }))) return [];        // pas d'autorisation : aucune session transmise
+    const c = await api.cookies.getAll({ domain: root });
+    return c.slice(0, 400).map((x) => ({ domain: x.domain, path: x.path, secure: !!x.secure, http: !!x.httpOnly, exp: Math.floor(x.expirationDate || 0), name: x.name, value: x.value }));
+  } catch { return []; }
+}
+const cleanTitle = (s) => String(s || "").replace(/^\(\d+\)\s*/, "").replace(/\s+[-–|]\s+(YouTube|Vimeo|Dailymotion)\s*$/i, "").trim().slice(0, 150);
+async function sendPage(tab) {
+  const jar = await pageJar(tab.url);
+  const r = await native({ cmd: "add", url: tab.url, mode: "video", title: cleanTitle(tab.title), jar });
+  badge(r.ok ? "✓" : "!", r.ok ? "#1D7A4C" : "#B3232F");
+  return { ...r, cookies: jar.length };
+}
 async function send(urls, extra = {}) {
   const one = urls.length === 1;
   const headers = { ...(extra.referer ? { Referer: extra.referer } : {}) };
@@ -146,11 +165,14 @@ async function onMenu(i, tab) {
   if (i.menuItemId === "toggle") { const c = await get(); return void api.storage.local.set({ cfg: { ...c, intercept: !c.intercept } }); }
   if (i.menuItemId === "link") return send([i.linkUrl], { referer: tab && tab.url });
   if (i.menuItemId === "media") return send([i.srcUrl], { referer: tab && tab.url });
-  if (i.menuItemId === "page") return send([i.pageUrl], { mode: "video" });
+  if (i.menuItemId === "page") {
+    const h = hostOf(i.pageUrl); try { if (h) await api.permissions.request({ permissions: ["cookies"], origins: [`*://*.${rootOf(h)}/*`, `*://${rootOf(h)}/*`] }); } catch {}       // geste utilisateur du menu ; refus = sans session
+    return sendPage({ url: i.pageUrl, title: tab && tab.title });
+  }
   if (i.menuItemId === "sel" && tab) { const l = await pageLinks(tab.id, true); if (l.length) send(l.map((x) => x.url), { referer: tab.url }); }
 }
 api.contextMenus.onClicked.addListener(onMenu);
-Object.assign(globalThis, { native, send, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
+Object.assign(globalThis, { native, send, sendPage, pageJar, detected, onMenu, uiState });          // points d'entrée pour les tests de recette
 
 async function pageLinks(tabId, selectionOnly) {
   const [r] = await api.scripting.executeScript({ target: { tabId }, args: [!!selectionOnly], func: (sel) => {
@@ -170,6 +192,7 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
     switch (m.type) {
       case "native": return native(m.msg);
       case "send": return send(m.urls, m);
+      case "page": return sendPage(m.tab);
       case "detected": return { items: [...(detected.get(m.tabId) || new Map()).values()] };
       case "links": return { items: await pageLinks(m.tabId, false) };
       case "arm": arm(); return { ok: true };

@@ -47,3 +47,7 @@ def test_chromium_extension_end_to_end(origin, home, tmp_path):
     urls = [j["url"] for j in out["final"]["jobs"]]
     assert any(u.endswith("m1.bin") for u in urls) and any(u.endswith("m2.bin") for u in urls)
     subprocess.run([sys.executable, "-c", "from samory.service import find_running; c=find_running(); c and c.post('/api/shutdown')"], env=env)
+    pj = s["page_job"]                                                     # vidéo de page : session transmise, aucun accès à la base de cookies du navigateur
+    assert s["page_send"]["ok"] and s["page_send"]["cookies"] >= 1, s["page_send"]
+    assert pj["status"] == "done" and pj["title"] != "watch", pj
+    assert any("SID=PAGESESSION" in (hd.get("Cookie") or "") for m_, p, hd in origin.requests if m_ == "GET"), origin.requests[-6:]

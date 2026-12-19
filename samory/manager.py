@@ -1,5 +1,5 @@
 """Noyau : file d'attente, ordonnancement, moteurs, plafonds, doublons, historique. Aucune dépendance à l'interface."""
-import os, threading, time, uuid, urllib.parse, pathlib
+import re, os, threading, time, uuid, urllib.parse, pathlib
 from . import __version__, browsers, config, paths, security, sources, store
 from .engines import ytdlp
 from .engines.aria2 import Aria2Engine
@@ -105,7 +105,7 @@ class Manager:
         return {}
 
     def add(self, url, mode="auto", dest_sub=None, priority=0, start_at=None, headers=None, auth=None,
-            filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None, cookies=None) -> dict:
+            filename=None, checksum=None, force=False, local_file=None, engine=None, quality=None, fmt=None, cookies=None, jar=None, title=None) -> dict:
         url = security.check_url(url)
         headers = security.check_headers(headers)
         dest = security.check_dest(self.cfg["output_dir"], dest_sub)
@@ -114,6 +114,8 @@ class Manager:
             raise security.Rejected("checksum attendu au format sha-256=<hex>")
         try: cookies = browsers.valid_spec(cookies)
         except ValueError as ex: raise security.Rejected(str(ex))
+        jar = security.check_jar(jar, url)
+        title = re.sub(r"[\x00-\x1f]", " ", str(title or "")).strip()[:150]      # nom d'affichage (titre de la page) : jamais un nom de fichier
         quality = int(quality) if quality not in (None, "", "best", 0) else None
         if quality is not None and not 120 <= quality <= 4320: raise security.Rejected("résolution invalide")
         fmt = (fmt or "").lower() or None
@@ -134,14 +136,15 @@ class Manager:
                         return {"id": None, "duplicate": "déjà téléchargé", "path": h["path"], "title": h.get("title"), "status": "done"}
             j = {"id": uuid.uuid4().hex[:10], "url": url, "kind": d["kind"], "engine": eng, "mode": m, "dest": dest,
                  "status": "scheduled" if start_at and start_at > time.time() else "queued", "priority": int(priority),
-                 "start_at": start_at, "title": filename or "", "total": 0, "done": 0, "error": "", "created": time.time(), "finished": None,
+                 "start_at": start_at, "title": filename or title, "total": 0, "done": 0, "error": "", "created": time.time(), "finished": None,
                  "path": "", "filename": filename, "checksum": checksum, "est_size": (d.get("probe") or {}).get("size"), "reason": d["reason"],
                  "key": key, "category": d.get("category", ""), "quality": quality, "fmt": fmt, "cookies": cookies, "log": [], "uploaded": 0, "elapsed": 0, "speed": 0, "conns": 0, "eta": None}
             if local_file: j["local_file"] = local_file
             self.jobs[j["id"]] = j
             self._log(j, "Ajouté — " + d["reason"])
-            if headers or auth:
-                store.update(self.spath, {}, lambda s: (s.update({j["id"]: {"headers": headers, "auth": auth or {}}}), s)[1], private=True)
+            if headers or auth or jar:
+                store.update(self.spath, {}, lambda s: (s.update({j["id"]: {"headers": headers, "auth": auth or {}, "jar": jar}}), s)[1], private=True)
+            if jar: self._log(j, f"Session du navigateur transmise par l'extension ({len(jar)} cookies, ce site uniquement)")
             self.dirty = True
             self._persist(force=True)
             return self.view(j)

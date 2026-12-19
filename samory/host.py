@@ -44,7 +44,7 @@ def handle(msg: dict, client_factory=None) -> dict:
             return {"ok": True, "counts": s["counts"], "speed": s["speed"], "caps": s["caps"], "queue_paused": s["queue_paused"],
                     "effective": s["effective"], "jobs": [{k: j[k] for k in ("id", "title", "url", "status", "done", "total", "speed", "engine", "error")} for j in s["jobs"][:50]]}
         if cmd == "add":
-            body = {k: msg.get(k) for k in ("url", "mode", "headers", "filename", "dest_sub", "priority", "start_at", "force") if msg.get(k) is not None}
+            body = {k: msg.get(k) for k in ("url", "mode", "headers", "filename", "dest_sub", "priority", "start_at", "force", "jar", "title") if msg.get(k) is not None}
             body["url"] = security.check_url(body.get("url", ""))
             return {"ok": True, **c.post("/api/add", body)}
         if cmd == "add_many":

@@ -1,4 +1,13 @@
-# SAMORY v4.0.1-rc.4 (pré-version pour la recette réelle — NON validée, NON finale)
+# SAMORY v4.0.1-rc.5 (pré-version pour la recette réelle — NON validée, NON finale)
+
+## RC.5 — vidéo sans fermer le navigateur
+- Extension : bouton **« Télécharger cette vidéo »** (et menu contextuel). La session du site est transmise par l'API officielle `cookies` (autorisation par site), le navigateur reste ouvert. Voir `docs/VIDEO.md`.
+- SAMORY écrit un fichier de cookies temporaire pour `yt-dlp --cookies`, supprimé en fin de processus ; le secret est retiré en fin de tâche.
+- Nom des téléchargements : titre de la page (puis titre réel de yt-dlp) au lieu de « watch ».
+- Messages d'erreur : renvoient à cette méthode (plus de « fermez le navigateur »).
+- Limites : la cause exacte de l'échec YouTube sur RAIDER reste à confirmer ; test réel Linux/Chromium avec un site local, pas avec YouTube.
+
+## RC.4
 
 Installez `SAMORY-Setup-x64.exe` (sans droits administrateur, sans Python, sans terminal) : aria2, yt-dlp et FFmpeg sont inclus. Raccourcis bureau et menu Démarrer créés ; double-clic sur SAMORY puis collez une URL.
 `SAMORY-Portable-x64.zip` : dézippez et lancez `Samory.exe` (données dans `data/`).

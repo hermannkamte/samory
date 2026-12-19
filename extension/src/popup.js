@@ -45,6 +45,12 @@ async function queue() {
 }
 $("l-queue").addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return; await call({ type: "native", msg: { cmd: "job", id: b.dataset.id, action: b.dataset.a } }); queue(); });
 $("b-qpause").addEventListener("click", async (e) => { await call({ type: "native", msg: { cmd: "queue_pause", paused: e.target.dataset.p === "1" } }); queue(); });
+$("b-page").addEventListener("click", async () => {
+  const h = host, root = h.split(".").length > 2 ? h.split(".").slice(-2).join(".") : h;       // même règle que le fond (rootOf) pour les cas courants
+  let granted = false; try { granted = await api.permissions.request({ permissions: ["cookies"], origins: [`*://*.${root}/*`, `*://${root}/*`] }); } catch {}
+  say(t.sending); const r = await call({ type: "page", tab: { url: tab.url, title: tab.title } });
+  r.ok ? say(r.cookies ? t.pageSentSession(r.cookies) : t.pageSent, "ok") : say("✗ " + (r.error || t.fail), "err"); setTimeout(queue, 800);
+});
 $("b-open").addEventListener("click", () => say(t.openHint));
 
 async function dl(rows, listId) {

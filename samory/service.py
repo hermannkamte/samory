@@ -150,7 +150,7 @@ class Service:
         if path == "/api/add" and method == "POST":
             return m.add(b.get("url", ""), b.get("mode", "auto"), b.get("dest_sub"), b.get("priority", 0), b.get("start_at"),
                          b.get("headers"), b.get("auth"), b.get("filename"), b.get("checksum"), bool(b.get("force")), engine=b.get("engine"),
-                         quality=b.get("quality"), fmt=b.get("fmt"), cookies=b.get("cookies"))
+                         quality=b.get("quality"), fmt=b.get("fmt"), cookies=b.get("cookies"), jar=b.get("jar"), title=b.get("title"))
         if path == "/api/add_many" and method == "POST":
             out = []
             for u in (b.get("urls") or [])[:500]:

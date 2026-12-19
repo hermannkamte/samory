@@ -36,11 +36,11 @@ def _env():
     return e
 
 
-MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Autorisez SAMORY à utiliser la session de votre navigateur, puis relancez."
+MSG_AUTH = "La plateforme demande une connexion (« confirmez que vous n'êtes pas un robot » ou compte requis). Sans fermer le navigateur : connectez-vous dans le navigateur, ouvrez la page de la vidéo, cliquez sur l'extension SAMORY puis « Télécharger cette vidéo » (autorisation du site demandée une fois)."
 _COOKIES = "Impossible de lire la session du navigateur choisi"
-MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Fermez-le complètement, ou choisissez un autre navigateur, puis relancez."
-MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Fermez-le complètement (y compris dans la zone de notification), puis relancez."
-MSG_COOKIES_PROTECTED = _COOKIES + " : ce navigateur chiffre ses cookies pour les autres applications (protection de Chrome/Edge récents). Ce n'est pas contourné : choisissez Firefox, ou un autre profil, puis relancez."
+MSG_COOKIES = _COOKIES + " (navigateur ouvert, ou cookies protégés par le navigateur). Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
+MSG_COOKIES_LOCKED = _COOKIES + " : le navigateur est ouvert et verrouille ses données. Sans le fermer : envoyez la vidéo depuis l'extension SAMORY (bouton « Télécharger cette vidéo »)."
+MSG_COOKIES_PROTECTED = _COOKIES + " : ce navigateur chiffre ses cookies pour les autres applications (protection de Chrome/Edge récents). Ce n'est pas contourné : envoyez la vidéo depuis l'extension SAMORY (la session est transmise avec votre accord, par l'API officielle des extensions)."
 MSG_COOKIES_PROFILE = _COOKIES + " : profil ou navigateur introuvable. Choisissez un profil existant dans la liste, puis relancez."
 
 
@@ -127,7 +127,8 @@ class YtdlpEngine:
             c += ["--limit-rate", f"{eff['speed_limit_kbps']}K"]
         if self.cfg.get("proxy"):
             c += ["--proxy", self.cfg["proxy"]]
-        try: cb = browsers.valid_spec(job.get("cookies") or self.cfg.get("cookies_from_browser"))      # opt-in explicite, par téléchargement ou mémorisé ; jamais de fichier de cookies manipulé
+        if job.get("_cf"): c += ["--cookies", job["_cf"]]      # session fournie par l'extension : aucune lecture de la base du navigateur, navigateur ouvert possible
+        try: cb = "" if job.get("_cf") else browsers.valid_spec(job.get("cookies") or self.cfg.get("cookies_from_browser"))      # opt-in explicite, par téléchargement ou mémorisé ; jamais de fichier de cookies manipulé
         except ValueError: cb = ""
         if cb: c += ["--cookies-from-browser", cb]
         for k, v in security.check_headers(job.get("headers")).items():
@@ -141,11 +142,23 @@ class YtdlpEngine:
         if not self.cmd:
             raise EngineError("yt-dlp introuvable")
         os.makedirs(job["dest"], exist_ok=True)
-        proc = popen(self.build(job, eff), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                     encoding="utf-8", errors="replace", bufsize=1, stdin=subprocess.DEVNULL, env=_env())
+        cf = ""
+        if job.get("jar"):
+            import tempfile
+            fd, cf = tempfile.mkstemp(prefix="samory-ck-", suffix=".txt")           # 0600 ; supprimé dès la fin de yt-dlp
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f: f.write(security.netscape(job["jar"]))
+            job = {**job, "_cf": cf}
+        try:
+            proc = popen(self.build(job, eff), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", bufsize=1, stdin=subprocess.DEVNULL, env=_env())
+        except BaseException:
+            if cf:
+                try: os.remove(cf)
+                except OSError: pass
+            raise
         with self._lock:
             self._n += 1; h = f"yt{self._n}"
-            run = self.runs[h] = _Run(proc)
+            run = self.runs[h] = _Run(proc); run.cf = cf
         threading.Thread(target=self._read, args=(run,), daemon=True).start()
         return h
 
@@ -174,6 +187,9 @@ class YtdlpEngine:
             elif line:
                 run.log.append(line); run.log = run.log[-15:]
         run.proc.wait()
+        if getattr(run, "cf", ""):
+            try: os.remove(run.cf)
+            except OSError: pass
 
     def status(self, h: str) -> Status:
         run = self.runs.get(h)

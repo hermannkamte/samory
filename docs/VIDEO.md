@@ -1,0 +1,22 @@
+# Téléchargement vidéo — architecture et limites
+
+## Cause du blocage
+Chrome/Edge récents chiffrent leurs cookies pour les autres applications (chiffrement lié à l'application, DPAPI) ; un navigateur ouvert verrouille en plus sa base. yt-dlp (`--cookies-from-browser`) ne peut donc pas les lire : il faut fermer le navigateur, et même fermé, Chrome/Edge peuvent refuser. Ce n'est pas contourné.
+
+## Solution retenue (autorisée, navigateur ouvert)
+1. L'utilisateur est connecté dans son navigateur, ouvre la page, clique sur l'extension → **« Télécharger cette vidéo »** (ou menu contextuel).
+2. L'extension demande, une fois par site, la permission optionnelle `cookies` ; si elle est accordée, elle lit **les cookies de ce site** avec l'API officielle `cookies.getAll` et les passe à SAMORY par la messagerie native, avec l'URL et le titre de la page.
+3. SAMORY valide (domaine = site visé, ≤ 400 cookies), garde la session dans `secrets.json` (droits privés), écrit un fichier Netscape **temporaire** pour `yt-dlp --cookies`, le supprime à la fin du processus et retire le secret en fin de tâche.
+4. Sans autorisation : téléchargement sans session (échoue proprement si le site exige une connexion, avec le message qui renvoie à cette méthode).
+Aucune lecture de la base du navigateur, aucun contournement de protection ni de DRM (`--no-allow-unplayable-formats`).
+
+## Références (connaissances publiques, non revérifiées dans cette session)
+- IDM, Free Download Manager, JDownloader : une extension de navigateur transmet URL, référent et cookies à l'application ; l'application ne lit pas elle-même le profil du navigateur.
+- Video DownloadHelper : extension de détection + application native compagnon (messagerie native) pour le traitement.
+- yt-dlp : `--cookies FICHIER` (officiel) ; `--cookies-from-browser` limité par le chiffrement des navigateurs récents.
+SAMORY suit le même schéma, sans copier leur code.
+
+## Limites incontournables
+- Le site peut exiger autre chose que des cookies (jeton PO de YouTube, vérification supplémentaire) : yt-dlp l'indique, SAMORY ne le contourne pas.
+- Contenus DRM, abonnements non couverts par votre compte : non pris en charge.
+- Firefox avec isolation du premier niveau de cookies, conteneurs : non testé.

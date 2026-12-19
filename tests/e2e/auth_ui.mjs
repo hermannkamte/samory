@@ -7,7 +7,7 @@ const b = await chromium.launch(); const p = await (await b.newContext({ viewpor
 await fetch(`http://127.0.0.1:${port}/api/config`, { method: "POST", headers: { Authorization: "Bearer " + token }, body: JSON.stringify({ first_run_done: true }) });
 await p.goto(`http://127.0.0.1:${port}/ui/#t=${await tick()}`); await p.waitForSelector("tbody tr");
 const pill = p.locator("tbody tr .pill:has-text('connexion')").first(); await pill.waitFor({ timeout: 15000 });
-const txt = await pill.textContent(); ok("message d'erreur en français", /session de votre navigateur/.test(txt) && !/Sign in/.test(txt));
+const txt = await pill.textContent(); ok("message d'erreur en français", /extension SAMORY/.test(txt) && !/Sign in/.test(txt));
 ok("bouton de relance dans la ligne", await p.locator("tbody tr button[title^='Utiliser ma session']").count() === 1);
 await pill.click(); await p.waitForSelector(".modal .box");
 const body = await p.textContent(".modal .box"); ok("consentement explicite affiché", /ni envoyés/.test(body) && /Autoriser et relancer/.test(body));

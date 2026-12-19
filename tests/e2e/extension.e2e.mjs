@@ -50,6 +50,10 @@ try {
   await sw.evaluate((h) => chrome.storage.local.set({ cfg: { intercept: true, mode: "auto", minSizeMb: 1, exts: "", disabledSites: [], cookieSites: [h] } }), new URL(cfg.pageUrl).hostname);
   await ctx.addCookies([{ name: "sid", value: "E2ECOOKIE", url: cfg.pageUrl }]);
   out.steps.cookie_send = await sw.evaluate((u) => send([u], {}), cfg.cookieUrl);
+  // 6) vidéo d'une page : session transmise par l'API cookies (navigateur ouvert), titre de la page comme nom d'affichage
+  await ctx.addCookies([{ name: "SID", value: "PAGESESSION", url: cfg.videoPage }]);
+  out.steps.page_send = await sw.evaluate((u) => sendPage(u), { url: cfg.videoPage, title: "Ma vidéo de test - YouTube" });
+  for (let i = 0; i < 120; i++) { out.page_state = await native({ cmd: "state" }); const j = (out.page_state.jobs || []).find((x) => x.url === cfg.videoPage); if (j && ["done", "error"].includes(j.status)) { out.steps.page_job = j; break; } await sleep(250); }
   const want = ["m1.bin", "m2.bin", "cookie.bin"];
   for (let i = 0; i < 80; i++) { out.final = await native({ cmd: "state" }); const J = out.final.jobs || []; if (want.every((w) => J.some((j) => j.url.endsWith(w) && ["done", "error"].includes(j.status)))) break; await sleep(250); }       // attente par interrogation : les trois téléchargements sont terminés (la requête avec cookie a donc eu lieu)
 } catch (e) { out.error = String(e && e.stack || e); }
