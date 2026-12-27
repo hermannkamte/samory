@@ -1,13 +1,37 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ["**"]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+        with: { fetch-depth: 2 }
+      - id: scope
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude,glob)docs/**/*.md' ':(exclude)README.md'; then
+            git diff --check "$BASE" HEAD
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.docs != 'true'
+        uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: sudo apt-get update && sudo apt-get install -y aria2 ffmpeg xvfb
-      - run: pip install pytest pillow pyftpdlib yt-dlp
-      - run: python extension/build.py
-      - run: xvfb-run -a python -m pytest -q --ignore=tests/test_extension_e2e.py
+      - if: steps.scope.outputs.docs != 'true'
+        run: sudo apt-get update && sudo apt-get install -y aria2 ffmpeg xvfb
+      - if: steps.scope.outputs.docs != 'true'
+        run: pip install pytest pillow pyftpdlib yt-dlp
+      - if: steps.scope.outputs.docs != 'true'
+        run: python extension/build.py
+      - if: steps.scope.outputs.docs != 'true'
+        run: xvfb-run -a python -m pytest -q --ignore=tests/test_extension_e2e.py

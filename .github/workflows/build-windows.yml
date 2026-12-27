@@ -2,10 +2,13 @@ name: build-windows
 # CI Windows : construit, installe réellement et teste. NE PUBLIE JAMAIS (la publication est dans release.yml, déclenchée à la main).
 on:
   push:
-    branches: [main, claude/samory-fix-ytdlp]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
+concurrency:
+  group: build-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
