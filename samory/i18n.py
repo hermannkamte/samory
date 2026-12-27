@@ -116,3 +116,8 @@ def set_lang(l):
 
 def t(key):
     return S.get(_lang, {}).get(key) or S["en"].get(key) or S["fr"].get(key) or key
+
+
+def bundle(lang):
+    """Textes de l'interface web : langue demandée, complétée par le français (clé absente → français)."""
+    return {**S["fr"], **S.get(lang if lang in S else "fr", {})}

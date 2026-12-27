@@ -166,3 +166,29 @@ def test_router_decisions():
     assert "uc?" in r("https://drive.google.com/file/d/ABC123/view")["url"] or "download?id=ABC123" in r("https://drive.google.com/file/d/ABC123/view")["url"]
     assert r("https://www.dropbox.com/s/abc/f.pdf?dl=0")["url"].endswith("dl=1")
     assert "raw.githubusercontent.com" in r("https://github.com/a/b/blob/main/x.py")["url"]
+
+
+def test_router_media_without_ytdlp_module_and_explicit_mode(monkeypatch):
+    """Régression recette 4.0.0 : une URL YouTube en mode vidéo/audio partait vers aria2 (page HTML enregistrée) car le module yt_dlp est absent de l'exe figé."""
+    import sys
+    from samory import sources
+    monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    monkeypatch.setattr(sources, "_YT_EXTRACTORS", None)
+    for u in ("https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://m.youtube.com/watch?v=x", "https://vimeo.com/123"):
+        assert sources.route(u, probe=False)["engine"] == "ytdlp", u
+        assert sources.route(u, probe=False, mode="audio")["engine"] == "ytdlp"
+    assert sources.route("https://exemple.org/page", probe=False, mode="video")["engine"] == "ytdlp"
+    assert sources.route("https://exemple.org/a.zip", probe=False)["engine"] == "aria2"
+    assert sources.route("magnet:?xt=urn:btih:abc", probe=False, mode="video")["engine"] == "aria2"
+
+
+def test_removing_one_job_secret_keeps_the_others(mgr, origin):
+    """Régression : retirer le secret d'un téléchargement ne doit pas effacer ceux des autres (en-têtes/identifiants perdus au hasard)."""
+    import json, os
+    from samory import paths
+    for n in ("/dl/s1.bin", "/dl/s2.bin"): origin.add(n, os.urandom(400_000)); origin.rate[n] = 50_000
+    mgr.queue_paused = True
+    a = mgr.add(origin.url("/dl/s1.bin"), headers={"Cookie": "sid=A"})["id"]; b = mgr.add(origin.url("/dl/s2.bin"), headers={"Cookie": "sid=B"})["id"]
+    sp = paths.file("secrets.json"); assert set(json.loads(sp.read_text())) >= {a, b}
+    mgr._drop_secrets(a)
+    left = json.loads(sp.read_text()); assert b in left and a not in left and left[b]["headers"]["Cookie"] == "sid=B"

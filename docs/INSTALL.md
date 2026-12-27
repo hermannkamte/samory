@@ -1,6 +1,6 @@
 # Installation
 
-**Depuis les sources** (Python ≥ 3.10 avec Tk) :
+**Depuis les sources** (Python ≥ 3.10 ; un navigateur Edge/Chrome pour la fenêtre) :
 ```bash
 pip install .            # ou: python -m samory
 python -m samory gui     # interface ; `serve` = service seul ; `add URL` = CLI

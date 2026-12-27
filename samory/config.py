@@ -1,6 +1,6 @@
 """Configuration, profils réseau et migration depuis la v3 (copie : les anciens fichiers ne sont jamais modifiés)."""
 import copy, os, shutil
-from . import paths, store
+from . import paths, secret, store
 
 DEFAULTS = {
     "output_dir": paths.default_download_dir(),
@@ -23,6 +23,8 @@ DEFAULTS = {
     "browser": {"intercept": True, "min_size_mb": 1, "disabled_sites": [], "extensions": []},
     "migrated_v3": False,
     "first_run_done": False,
+    "ui": {},                              # préférences d'interface (largeurs de colonnes, panneaux, menu latéral)
+    "deno_path": "",
 }
 FILE = "config.json"
 
@@ -35,11 +37,14 @@ def load() -> dict:
             cfg[k].update(v)
         else:
             cfg[k] = v
+    cfg.pop("cookies_from_browser", None)            # ancien réglage persistant (RC.1-RC.6) : plus jamais appliqué à tous les téléchargements
+    cfg["proxy_pass"] = secret.unprotect(cfg.get("proxy_pass", ""))      # en mémoire : clair ; sur disque : protégé (DPAPI sous Windows)
     return cfg
 
 
 def save(cfg: dict):
-    store.write(paths.file(FILE), cfg, private=True)   # peut contenir un identifiant proxy
+    disk = dict(cfg); disk["proxy_pass"] = secret.protect(cfg.get("proxy_pass", ""))
+    store.write(paths.file(FILE), disk, private=True)   # mot de passe proxy protégé par DPAPI sous Windows
 
 
 def public(cfg: dict) -> dict:

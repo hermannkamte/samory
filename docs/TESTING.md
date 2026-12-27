@@ -3,7 +3,7 @@
 Environnement : Linux, Python 3.12, aria2 1.37.0, yt-dlp 2026.12, FFmpeg, Chromium (Playwright/xvfb). Résultat du dernier passage : **29 passed** (≈ 3 min 30).
 
 ```bash
-pip install pytest pillow pyftpdlib yt-dlp   # + aria2, ffmpeg, python3-tk, xvfb, node+playwright (E2E extension)
+pip install pytest pillow pyftpdlib yt-dlp   # + aria2, ffmpeg, xvfb, node+playwright (E2E extension)
 python extension/build.py
 python -m pytest -q
 ```

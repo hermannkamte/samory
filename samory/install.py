@@ -81,13 +81,13 @@ def register(browsers=None, ext_ids=None, base_override=None) -> dict:
         mf = manifest(fam, ext_ids)
         if os.name == "nt" and not base_override:
             import winreg
-            mdir = paths.home() / "native"; f = mdir / f"{HOST_NAME}.{b}.json"; f.write_text(json.dumps(mf, indent=2))
+            mdir = paths.home() / "native"; f = mdir / f"{HOST_NAME}.{b}.json"; f.write_text(json.dumps(mf, indent=2), encoding="utf-8")
             key = rf"Software\{BROWSERS[b][1]}\NativeMessagingHosts\{HOST_NAME}"
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k: winreg.SetValueEx(k, "", 0, winreg.REG_SZ, str(f))
             done[b] = f"HKCU\\{key}"
         else:
             d = _target_dir(b, base_override); d.mkdir(parents=True, exist_ok=True)
-            f = d / f"{HOST_NAME}.json"; f.write_text(json.dumps(mf, indent=2)); done[b] = str(f)
+            f = d / f"{HOST_NAME}.json"; f.write_text(json.dumps(mf, indent=2), encoding="utf-8"); done[b] = str(f)
     return done
 
 

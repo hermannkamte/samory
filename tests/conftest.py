@@ -14,6 +14,7 @@ class Origin:
         self.auth = {}            # chemin -> "user:pass"
         self.requests = []
         self.cookies = []
+        self.gate = {}            # chemin -> fragment de cookie exigé (sinon 403)
         o = self
 
         class H(BaseHTTPRequestHandler):
@@ -33,6 +34,8 @@ class Origin:
                     want = "Basic " + base64.b64encode(o.auth[path].encode()).decode()
                     if self.headers.get("Authorization") != want:
                         self.send_response(401); self.send_header("WWW-Authenticate", 'Basic realm="t"'); self.send_header("Content-Length", "0"); self.end_headers(); return
+                if path in o.gate and o.gate[path] not in (self.headers.get("Cookie") or ""):
+                    self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers(); return
                 start, end, code = 0, len(data) - 1, 200
                 m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
                 if m:
@@ -40,7 +43,7 @@ class Origin:
                 self.send_response(code)
                 ctype = getattr(o, "ctype", {}).get(path) or ("application/vnd.apple.mpegurl" if path.endswith(".m3u8") else "video/mp2t" if path.endswith(".ts") else "application/octet-stream")
                 self.send_header("Content-Type", ctype); self.send_header("Accept-Ranges", "bytes")
-                if path.startswith("/dl/"): self.send_header("Content-Disposition", f'attachment; filename="{path.split("/")[-1]}"')
+                if path.startswith("/dl/"): self.send_header("Cache-Control", "no-store"); self.send_header("Content-Disposition", f'attachment; filename="{path.split("/")[-1]}"')
                 self.send_header("Content-Length", str(end - start + 1))
                 if code == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
                 self.end_headers()

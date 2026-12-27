@@ -59,4 +59,40 @@ def check_dest(base: str, sub: str | None = None) -> str:
 def redact(s: str) -> str:
     """Masque secrets usuels dans un texte destiné aux journaux."""
     s = re.sub(r"(?i)(cookie|authorization|rpc-secret|token|password)([=: ]+)[^\s&]+", r"\1\2***", s)
+    s = re.sub(r"(?i)\b(access_token|passwd|api[_-]?key|signature|sessionid|session_id|sig)(=|:\s?)[^\s&]+", r"\1\2***", s)      # variantes courantes (paramètres d'URL signés) : « = » ou « : » obligatoire
     return re.sub(r"(?i)(://[^/:@\s]+:)[^@\s]+@", r"\1***@", s)
+
+
+MAX_JAR = 400
+_CK_BAD = re.compile(r"[\t\r\n\x00]")
+
+
+def check_jar(jar, url: str) -> list:
+    """Cookies fournis par l'extension (API officielle `cookies`, accord explicite de l'utilisateur pour ce site).
+    Limités au site visé : un cookie d'un autre domaine est refusé. Jamais journalisés."""
+    if not jar: return []
+    if not isinstance(jar, list) or len(jar) > MAX_JAR: raise Rejected("cookies refusés : format ou nombre invalide")
+    host = (urllib.parse.urlparse(url).hostname or "").lower(); parts = host.split(".")
+    base = ".".join(parts[-2:]) if len(parts) >= 2 else host
+    out = []
+    for c in jar:
+        if not isinstance(c, dict): raise Rejected("cookies refusés : entrée invalide")
+        d, n, v, path = (str(c.get(k, "")) for k in ("domain", "name", "value", "path"))
+        dd = d.lstrip(".").lower()
+        if not dd or not n or any(_CK_BAD.search(x) for x in (d, n, v, path)) or len(v) > 4096 or len(n) > 256:
+            raise Rejected("cookies refusés : champ invalide")
+        if not (host == dd or host.endswith("." + dd) or dd == base or dd.endswith("." + base)):
+            raise Rejected("cookies refusés : domaine étranger au site demandé")
+        try: exp = int(c.get("exp") or 0)
+        except (TypeError, ValueError): exp = 0
+        out.append({"domain": d, "path": path or "/", "secure": bool(c.get("secure")), "http": bool(c.get("http")), "exp": max(exp, 0), "name": n, "value": v})
+    return out
+
+
+def netscape(jar: list) -> str:
+    """Format Netscape lu par yt-dlp (--cookies)."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for c in jar:
+        lines.append("\t".join([("#HttpOnly_" if c["http"] else "") + c["domain"], "TRUE" if c["domain"].startswith(".") else "FALSE", c["path"],
+                                "TRUE" if c["secure"] else "FALSE", str(c["exp"]), c["name"], c["value"]]))
+    return "\n".join(lines) + "\n"

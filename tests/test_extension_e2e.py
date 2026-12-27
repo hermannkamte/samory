@@ -21,12 +21,15 @@ def test_chromium_extension_end_to_end(origin, home, tmp_path):
     big = os.urandom(3 * 1024 * 1024)
     origin.add("/dl/report.bin", big); origin.add("/dl/other.bin", big[:2_000_000]); origin.add("/dl/m1.bin", big[:1_500_000]); origin.add("/dl/m2.bin", big[:1_600_000])
     origin.add("/dl/cookie.bin", big[:1_200_000])
+    origin.rate["/dl/report.bin"] = origin.rate["/dl/other.bin"] = 700_000     # débit réaliste : un téléchargement navigateur ne finit pas avant la décision de l'extension
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=20:size=640x480:rate=25", "-c:v", "libx264", "-b:v", "2M", "-movflags", "+faststart", str(tmp_path / "clip.mp4")], check=True)
     origin.files["/v/clip.mp4"] = (tmp_path / "clip.mp4").read_bytes()
     origin.add("/page.html", b'<html><body><a id="dl1" href="/dl/report.bin" download>r</a> <a id="dl2" href="/dl/other.bin" download>o</a> <a href="/dl/m1.bin">m1</a> <a href="/dl/m2.bin">m2</a></body></html>')
+    origin.files["/v/gated.mp4"] = (tmp_path / "clip.mp4").read_bytes(); origin.gate["/v/gated.mp4"] = "SID=GATE"
+    origin.add("/gated.html", b'<html><body><video src="/v/gated.mp4" autoplay muted loop></video></body></html>')
     origin.add("/video.html", b'<html><body><video src="/v/clip.mp4" autoplay muted loop></video></body></html>')
-    origin.ctype = {"/page.html": "text/html", "/video.html": "text/html", "/v/clip.mp4": "video/mp4"}
-    cfgj = {"userDataDir": str(udd), "extDir": str(ext), "browserDownloads": str(tmp_path / "bdl"), "pageUrl": origin.url("/page.html"), "videoPage": origin.url("/video.html"),
+    origin.ctype = {"/page.html": "text/html", "/video.html": "text/html", "/gated.html": "text/html", "/v/gated.mp4": "video/mp4", "/v/clip.mp4": "video/mp4"}
+    cfgj = {"userDataDir": str(udd), "extDir": str(ext), "browserDownloads": str(tmp_path / "bdl"), "pageUrl": origin.url("/page.html"), "videoPage": origin.url("/video.html"), "gatedPage": origin.url("/gated.html"),
             "multi": [origin.url("/dl/m1.bin"), origin.url("/dl/m2.bin")], "cookieUrl": origin.url("/dl/cookie.bin")}
     env = dict(os.environ, SAMORY_HOME=os.environ["SAMORY_HOME"], PYTHONPATH=str(ROOT), HKANET_HOME=str(tmp_path / "ng"), HOME=str(tmp_path))
     env["SAMORY_PYTHON"] = sys.executable
@@ -46,3 +49,13 @@ def test_chromium_extension_end_to_end(origin, home, tmp_path):
     urls = [j["url"] for j in out["final"]["jobs"]]
     assert any(u.endswith("m1.bin") for u in urls) and any(u.endswith("m2.bin") for u in urls)
     subprocess.run([sys.executable, "-c", "from samory.service import find_running; c=find_running(); c and c.post('/api/shutdown')"], env=env)
+    pj = s["page_job"]                                                     # vidéo de page : session transmise, aucun accès à la base de cookies du navigateur
+    assert s["page_send"]["ok"] and s["page_send"]["cookies"] >= 1, s["page_send"]
+    assert pj["status"] == "done" and pj["title"] != "watch", pj
+    assert any("SID=PAGESESSION" in (hd.get("Cookie") or "") for m_, p, hd in origin.requests if m_ == "GET"), origin.requests[-6:]
+    gj = s["gated_job"]                                                    # tâche lancée depuis l'application : refus 403 -> l'hôte prévient l'extension -> session envoyée -> reprise
+    assert gj["status"] == "done", (gj, s.get("gated_first"))
+    assert s["gated_first"] in ("error", "queued", "active") and any("SID=GATE" in (hd.get("Cookie") or "") for m_, p, hd in origin.requests if p == "/v/gated.mp4")
+    assert len(s["foreign"]["need"]) == 1 and s["foreign"]["need"][0]["host"] == "example.org"       # jamais d'envoi vers un site non autorisé
+    assert s["ping_ver"]["proto"] >= 2 and s["ping_ver"]["version"]
+    assert s["revoke"]["ok"]

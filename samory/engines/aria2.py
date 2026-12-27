@@ -1,7 +1,7 @@
 """aria2 piloté par JSON-RPC. Processus enfant géré par SAMORY : port loopback aléatoire, secret aléatoire, arrêt avec SAMORY."""
 import base64, json, os, secrets, socket, subprocess, sys, threading, time, urllib.request
 from .. import paths, security
-from .base import EngineError, Status, which, popen, NO_WINDOW
+from .base import EngineError, Status, which, popen, NO_WINDOW, version_of
 
 
 
@@ -15,11 +15,15 @@ class Aria2Engine:
         self.secret = ""
         self._lock = threading.RLock()
         self.binary = which("aria2c", cfg.get("aria2_path", ""))
-        self.version = ""
+        self._version = ""
 
     # ── cycle de vie ──────────────────────────────────────────────────────
     def available(self) -> bool:
         return bool(self.binary)
+
+    @property
+    def version(self) -> str:
+        return self._version or (version_of([self.binary]) if self.binary else "")
 
     def ensure_started(self):
         with self._lock:
@@ -43,7 +47,7 @@ class Aria2Engine:
             self.proc = popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
             for _ in range(60):
                 try:
-                    self.version = self._rpc("getVersion")["version"]; return
+                    self._version = self._rpc("getVersion")["version"]; return
                 except Exception:
                     if self.proc.poll() is not None:
                         raise EngineError("aria2 s'est arrêté au démarrage (voir aria2.log)")
@@ -80,6 +84,10 @@ class Aria2Engine:
              "user-agent": "Samory/4"}
         if job.get("filename"):
             o["out"] = security.safe_filename(job["filename"])
+        elif job.get("kind", "http") == "http":                  # aria2 n'enlève pas le pourcentage-encodage : « é » deviendrait « %C3%A9 » sur le disque
+            import urllib.parse
+            seg = urllib.parse.urlparse(job["url"]).path.rsplit("/", 1)[-1]
+            if "%" in seg and urllib.parse.unquote(seg) != seg: o["out"] = security.safe_filename(urllib.parse.unquote(seg))
         if job.get("checksum"):
             o["checksum"] = job["checksum"]                      # ex. sha-256=hex
         hdr = []
@@ -116,7 +124,7 @@ class Aria2Engine:
     def status(self, gid: str) -> Status:
         try:
             r = self._rpc("tellStatus", gid, ["status", "totalLength", "completedLength", "downloadSpeed", "uploadLength",
-                                              "connections", "errorMessage", "errorCode", "followedBy", "files", "bittorrent", "verifiedLength", "verifyIntegrityPending"])
+                                              "connections", "errorMessage", "errorCode", "followedBy", "files", "bittorrent", "verifiedLength", "verifyIntegrityPending", "bitfield", "numPieces"])
         except EngineError as e:
             return Status("error", error=str(e))
         st = r["status"]
@@ -132,6 +140,10 @@ class Aria2Engine:
         s = Status(state, total=total, done=done, speed=spd, conns=int(r.get("connections", 0)), name=name,
                    uploaded=int(r.get("uploadLength", 0)), followed=(r.get("followedBy") or [None])[0])
         s["eta"] = int((total - done) / spd) if spd and total else None
+        bf, n = r.get("bitfield") or "", int(r.get("numPieces") or 0)
+        if bf and n:                                            # carte réelle des segments reçus, ramenée à 48 cases
+            bits = bin(int(bf, 16))[2:].zfill(len(bf) * 4)[:n]; k = min(48, n)
+            s["bitmap"] = [round(bits[i * n // k:(i + 1) * n // k].count("1") / max(1, (i + 1) * n // k - i * n // k), 2) for i in range(k)]
         if st == "error":
             s["error"] = r.get("errorMessage", "")[:200] or f"code {r.get('errorCode')}"
         if files and st == "complete":
